@@ -25,7 +25,15 @@ public struct DraftEditorView: View {
     }
 
     private var entriesByID: [String: WordIndex.Entry] {
-        Dictionary((appState.wordIndex?.entries ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        appState.wordIndexByID
+    }
+
+    private var defaultRunicFontName: String? {
+        let variant = RunicCatalogHelper.variant(
+            for: RunicCatalogHelper.defaultPairingId(from: appState.catalog, config: appState.config),
+            in: appState.catalog
+        )
+        return appState.config.customRunicFontName(forScriptId: variant?.scriptId)
     }
 
     public var body: some View {
@@ -53,7 +61,8 @@ public struct DraftEditorView: View {
                         runes: renderedRunes.isEmpty ? "\u{2013}" : renderedRunes,
                         transliteration: DraftHelpers.transliteration(for: current.items),
                         scriptName: "\(runeCount) \(runeCount == 1 ? "rune" : "runes")",
-                        status: .reconstructed
+                        status: .reconstructed,
+                        runicFontName: defaultRunicFontName
                     )
 
                     SectionCard {
@@ -353,7 +362,7 @@ public struct DraftEditorView: View {
     private func recompute(_ current: DraftRecord) async {
         guard let engine = appState.engine else { return }
         let lines = DraftHelpers.groupIntoLines(current.items)
-        let pairing = RunicCatalogHelper.defaultPairingId(from: appState)
+        let pairing = RunicCatalogHelper.defaultPairingId(from: appState.catalog, config: appState.config)
         var runeLines: [String] = []
         var totalRunes = 0
         for line in lines {

@@ -17,12 +17,12 @@ public struct RunesReadView: View {
 
     public init(appState: AppState, initialRunes: String? = nil) {
         self.appState = appState
-        self._selectedPairingId = State(initialValue: RunicCatalogHelper.defaultPairingId(from: appState))
+        self._selectedPairingId = State(initialValue: RunicCatalogHelper.defaultPairingId(from: appState.catalog, config: appState.config))
         self._runesInput = State(initialValue: initialRunes ?? appState.config.runesReadExample)
     }
 
     private var variants: [RuneVariantInfo] {
-        RunicCatalogHelper.variants(from: appState)
+        RunicCatalogHelper.variants(from: appState.catalog, config: appState.config)
     }
 
     private var activeVariant: RuneVariantInfo? {
@@ -38,7 +38,7 @@ public struct RunesReadView: View {
     }
 
     private var keyboardKeys: [WurdaRuneKeyItem] {
-        RunicCatalogHelper.keyboardKeys(for: selectedPairingId, in: appState.catalog)
+        RunicCatalogHelper.keyboardKeys(for: selectedPairingId, in: appState.catalog, config: appState.config)
     }
 
     private var trimmedRunes: String {
@@ -194,7 +194,7 @@ public struct RunesReadView: View {
         }
         .onAppear {
             if !variants.contains(where: { $0.pairingId == selectedPairingId }) {
-                selectedPairingId = RunicCatalogHelper.defaultPairingId(from: appState)
+                selectedPairingId = RunicCatalogHelper.defaultPairingId(from: appState.catalog, config: appState.config)
             }
             if !trimmedRunes.isEmpty {
                 runRead()

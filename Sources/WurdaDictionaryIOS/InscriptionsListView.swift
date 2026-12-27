@@ -213,44 +213,34 @@ public struct InscriptionsListView: View {
     }
 
     private var availableCountries: [String] {
-        var codes = Set<String>()
-        for item in allInscriptions {
-            if let country = item.findPlace.country, !country.isEmpty {
-                codes.insert(country)
-            }
-        }
-        return codes.sorted { AppFormatting.countryName($0) < AppFormatting.countryName($1) }
+        InscriptionFilterHelper.availableCountries(in: allInscriptions)
     }
 
-    private var activeCorpusPrefix: String? {
-        guard let key = selectedChipKey else { return nil }
-        return appState.config.inscriptionFilterChips.first(where: { $0.key == key })?.corpusPrefix
+    private var defaultRunicFontName: String? {
+        let variant = RunicCatalogHelper.variant(
+            for: RunicCatalogHelper.defaultPairingId(from: appState.catalog, config: appState.config),
+            in: appState.catalog
+        )
+        return appState.config.customRunicFontName(forScriptId: variant?.scriptId)
+    }
+
+    private var hasActiveFilter: Bool {
+        if let key = selectedChipKey,
+           let chip = appState.config.inscriptionFilterChips.first(where: { $0.key == key }),
+           let prefix = chip.corpusPrefix, !prefix.isEmpty {
+            return true
+        }
+        return selectedCountry != nil
     }
 
     private var filteredInscriptions: [InscriptionSummary] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let prefix = activeCorpusPrefix
-        return allInscriptions.filter { item in
-            if let prefix, !prefix.isEmpty, !item.signum.hasPrefix(prefix) {
-                return false
-            }
-            if let country = selectedCountry, item.findPlace.country != country {
-                return false
-            }
-            guard !trimmed.isEmpty else { return true }
-            if item.signum.lowercased().contains(trimmed) { return true }
-            if item.transliteration.lowercased().contains(trimmed) { return true }
-            if AppFormatting.cleanRundataText(item.transliteration).lowercased().contains(trimmed) { return true }
-            if let obj = item.objectTypeEn?.lowercased(), obj.contains(trimmed) { return true }
-            if let place = item.findPlace.place?.lowercased(), place.contains(trimmed) { return true }
-            if let parish = item.findPlace.parish?.lowercased(), parish.contains(trimmed) { return true }
-            if let district = item.findPlace.district?.lowercased(), district.contains(trimmed) { return true }
-            if let country = item.findPlace.country, AppFormatting.countryName(country).lowercased().contains(trimmed) {
-                return true
-            }
-            if let runes = item.runes, runes.contains(trimmed) { return true }
-            return false
-        }
+        InscriptionFilterHelper.filteredInscriptions(
+            allInscriptions,
+            query: query,
+            selectedChipKey: selectedChipKey,
+            selectedCountry: selectedCountry,
+            config: appState.config
+        )
     }
 
     public var body: some View {
@@ -282,7 +272,7 @@ public struct InscriptionsListView: View {
                         .font(WurdaTypography.body)
                         .foregroundStyle(accent.accent)
                 } else if filteredInscriptions.isEmpty {
-                    Text("No inscriptions matched \u{201C}\(query.trimmingCharacters(in: .whitespacesAndNewlines))\u{201D}.")
+                    Text(InscriptionFilterHelper.emptyStateMessage(query: query, hasActiveFilter: hasActiveFilter))
                         .font(WurdaTypography.body)
                         .foregroundStyle(WurdaColor.textSecondary)
                         .padding(.vertical, WurdaSpace.s4)
@@ -447,7 +437,7 @@ public struct InscriptionsListView: View {
                     .foregroundStyle(WurdaColor.textSecondary)
             } else if let runes = item.runes, !runes.isEmpty {
                 Text(runes)
-                    .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body)
+                    .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body, fontName: defaultRunicFontName)
                     .foregroundStyle(WurdaColor.textPrimary)
                     .lineLimit(2)
             } else if !item.transliteration.isEmpty {
@@ -477,7 +467,7 @@ public struct InscriptionsListView: View {
         do {
             let result = try await engine.inscriptions()
             allInscriptions = result.inscriptions
-            if let first = result.inscriptions.first {
+            if let first = filteredInscriptions.first ?? result.inscriptions.first {
                 onDefaultInscription?(first.id)
             }
         } catch {

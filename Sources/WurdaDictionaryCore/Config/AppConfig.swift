@@ -219,6 +219,44 @@ public struct AppConfig: Sendable, Equatable {
         }
     }
 
+    public struct RuneKeyboardKeyConfig: Sendable, Equatable {
+        public let rune: String
+        public let letter: String
+
+        public init(rune: String, letter: String) {
+            self.rune = rune
+            self.letter = letter
+        }
+
+        /// Default 24-key sequence preserving Proto-Germanic 2.1.0 Read keyboard layout.
+        public static let protoGermanicDefault: [RuneKeyboardKeyConfig] = [
+            RuneKeyboardKeyConfig(rune: "ᚠ", letter: "f"),
+            RuneKeyboardKeyConfig(rune: "ᚢ", letter: "u"),
+            RuneKeyboardKeyConfig(rune: "ᚦ", letter: "þ"),
+            RuneKeyboardKeyConfig(rune: "ᚨ", letter: "a"),
+            RuneKeyboardKeyConfig(rune: "ᚱ", letter: "r"),
+            RuneKeyboardKeyConfig(rune: "ᚲ", letter: "k"),
+            RuneKeyboardKeyConfig(rune: "ᚷ", letter: "g"),
+            RuneKeyboardKeyConfig(rune: "ᚹ", letter: "w"),
+            RuneKeyboardKeyConfig(rune: "ᚺ", letter: "h"),
+            RuneKeyboardKeyConfig(rune: "ᚾ", letter: "n"),
+            RuneKeyboardKeyConfig(rune: "ᛁ", letter: "i"),
+            RuneKeyboardKeyConfig(rune: "ᛃ", letter: "j"),
+            RuneKeyboardKeyConfig(rune: "ᛇ", letter: "ï"),
+            RuneKeyboardKeyConfig(rune: "ᛈ", letter: "p"),
+            RuneKeyboardKeyConfig(rune: "ᛉ", letter: "z"),
+            RuneKeyboardKeyConfig(rune: "ᛊ", letter: "s"),
+            RuneKeyboardKeyConfig(rune: "ᛏ", letter: "t"),
+            RuneKeyboardKeyConfig(rune: "ᛒ", letter: "b"),
+            RuneKeyboardKeyConfig(rune: "ᛖ", letter: "e"),
+            RuneKeyboardKeyConfig(rune: "ᛗ", letter: "m"),
+            RuneKeyboardKeyConfig(rune: "ᛚ", letter: "l"),
+            RuneKeyboardKeyConfig(rune: "ᛜ", letter: "ŋ"),
+            RuneKeyboardKeyConfig(rune: "ᛞ", letter: "d"),
+            RuneKeyboardKeyConfig(rune: "ᛟ", letter: "o"),
+        ]
+    }
+
     public struct InscriptionFilterChip: Identifiable, Sendable, Equatable {
         public var id: String { key }
         public let key: String
@@ -271,9 +309,11 @@ public struct AppConfig: Sendable, Equatable {
     public let wordOfTheDayStrategy: WordOfTheDayStrategy
     public let carvedInRunes: [FeaturedCarvedItem]
     public let exampleSearches: [ExampleSearchItem]
-    public let runesWriteExampleId: String
-    public let verseExampleEntryId: String
-    public let verseEasyToRhymeIds: [String]
+    public let runesWriteExample: String
+    public let verseExample: String
+    public let verseEasyToRhymeLemmas: [String]
+    public let runeKeyboardRowOrder: String?
+    public let runeKeyboardOverrideKeys: [RuneKeyboardKeyConfig]
 
     // Persistence compatibility
     public let savedDataFileName: String
@@ -309,7 +349,9 @@ public struct AppConfig: Sendable, Equatable {
     public let showNormalizedReadingCard: Bool
     public let showWordVariantRunes: Bool
     public let showGroupedMeaningsCard: Bool
+    public let showHeadwordVariantMatchNote: Bool
     public let inscriptionsSourceLinkTitle: String
+    public let labelsGuideMenuSubtitle: String
 
     // Configurable interface text
     public let wordSearchPlaceholder: String
@@ -317,6 +359,8 @@ public struct AppConfig: Sendable, Equatable {
     public let runesWriteHintText: String
     public let runesReadExample: String
     public let showInscriptionCountryFilter: Bool
+    public let nameBuilderDefaultFirst: String
+    public let nameBuilderDefaultSecond: String
     public let nameBuilderFallbackSignum: String
     public let nameBuilderFallbackText: String
     public let savedWordsPrivacyNotePhone: String
@@ -357,9 +401,11 @@ public struct AppConfig: Sendable, Equatable {
         wordOfTheDayStrategy: WordOfTheDayStrategy,
         carvedInRunes: [FeaturedCarvedItem],
         exampleSearches: [ExampleSearchItem] = [],
-        runesWriteExampleId: String = "",
-        verseExampleEntryId: String = "",
-        verseEasyToRhymeIds: [String] = [],
+        runesWriteExample: String = "hurną",
+        verseExample: String = "hurną",
+        verseEasyToRhymeLemmas: [String] = ["hurną", "stainaz", "dagaz", "landą", "handuz", "harjaz"],
+        runeKeyboardRowOrder: String? = nil,
+        runeKeyboardOverrideKeys: [RuneKeyboardKeyConfig] = RuneKeyboardKeyConfig.protoGermanicDefault,
         savedDataFileName: String = "wurda-saved-v1.json",
         syncStateFileName: String = "wurda-saved-sync-v1.json",
         settingsKeyPrefix: String = "",
@@ -387,12 +433,16 @@ public struct AppConfig: Sendable, Equatable {
         showNormalizedReadingCard: Bool = false,
         showWordVariantRunes: Bool = false,
         showGroupedMeaningsCard: Bool = false,
+        showHeadwordVariantMatchNote: Bool = false,
         inscriptionsSourceLinkTitle: String = "Rundata source",
+        labelsGuideMenuSubtitle: String = "Attested, reconstructed, and what the asterisk means",
         wordSearchPlaceholder: String = "English, a word or one of its forms",
-        inscriptionsSearchPlaceholder: String = "Place, number or words",
+        inscriptionsSearchPlaceholder: String = "Search signum, place, object or runes",
         runesWriteHintText: String? = nil,
-        runesReadExample: String = "",
+        runesReadExample: String = "ᚺᛁᛚᛞᛁᛉ",
         showInscriptionCountryFilter: Bool = false,
+        nameBuilderDefaultFirst: String = "wulfa",
+        nameBuilderDefaultSecond: String = "harjaz",
         nameBuilderFallbackSignum: String = "DR 12",
         nameBuilderFallbackText: String = "hlewa- \u{201C}fame\u{201D} + -gastiz \u{201C}stranger, guest\u{201D} gives Hlewagastiz, on the Gallehus horn (DR 12).",
         savedWordsPrivacyNotePhone: String = "Saved words stay on your iPhone and Apple Watch. There is no account.",
@@ -428,9 +478,11 @@ public struct AppConfig: Sendable, Equatable {
         self.wordOfTheDayStrategy = wordOfTheDayStrategy
         self.carvedInRunes = carvedInRunes
         self.exampleSearches = exampleSearches
-        self.runesWriteExampleId = runesWriteExampleId
-        self.verseExampleEntryId = verseExampleEntryId
-        self.verseEasyToRhymeIds = verseEasyToRhymeIds
+        self.runesWriteExample = runesWriteExample
+        self.verseExample = verseExample
+        self.verseEasyToRhymeLemmas = verseEasyToRhymeLemmas
+        self.runeKeyboardRowOrder = runeKeyboardRowOrder
+        self.runeKeyboardOverrideKeys = runeKeyboardOverrideKeys
         self.savedDataFileName = savedDataFileName
         self.syncStateFileName = syncStateFileName
         self.settingsKeyPrefix = settingsKeyPrefix
@@ -458,12 +510,16 @@ public struct AppConfig: Sendable, Equatable {
         self.showNormalizedReadingCard = showNormalizedReadingCard
         self.showWordVariantRunes = showWordVariantRunes
         self.showGroupedMeaningsCard = showGroupedMeaningsCard
+        self.showHeadwordVariantMatchNote = showHeadwordVariantMatchNote
         self.inscriptionsSourceLinkTitle = inscriptionsSourceLinkTitle
+        self.labelsGuideMenuSubtitle = labelsGuideMenuSubtitle
         self.wordSearchPlaceholder = wordSearchPlaceholder
         self.inscriptionsSearchPlaceholder = inscriptionsSearchPlaceholder
         self.runesWriteHintText = runesWriteHintText ?? "Type a \(languageName) word or name. English is not turned into runes."
         self.runesReadExample = runesReadExample
         self.showInscriptionCountryFilter = showInscriptionCountryFilter
+        self.nameBuilderDefaultFirst = nameBuilderDefaultFirst
+        self.nameBuilderDefaultSecond = nameBuilderDefaultSecond
         self.nameBuilderFallbackSignum = nameBuilderFallbackSignum
         self.nameBuilderFallbackText = nameBuilderFallbackText
         self.savedWordsPrivacyNotePhone = savedWordsPrivacyNotePhone

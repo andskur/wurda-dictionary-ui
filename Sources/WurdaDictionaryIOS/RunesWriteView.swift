@@ -22,12 +22,12 @@ public struct RunesWriteView: View {
 
     public init(appState: AppState) {
         self.appState = appState
-        self._inputText = State(initialValue: appState.config.runesWriteExampleId)
-        self._selectedPairingId = State(initialValue: RunicCatalogHelper.defaultPairingId(from: appState))
+        self._inputText = State(initialValue: appState.config.runesWriteExample)
+        self._selectedPairingId = State(initialValue: RunicCatalogHelper.defaultPairingId(from: appState.catalog, config: appState.config))
     }
 
     private var variants: [RuneVariantInfo] {
-        RunicCatalogHelper.variants(from: appState)
+        RunicCatalogHelper.variants(from: appState.catalog, config: appState.config)
     }
 
     private var activeVariant: RuneVariantInfo? {
@@ -185,7 +185,7 @@ public struct RunesWriteView: View {
         }
         .onAppear {
             if !variants.contains(where: { $0.pairingId == selectedPairingId }) {
-                selectedPairingId = RunicCatalogHelper.defaultPairingId(from: appState)
+                selectedPairingId = RunicCatalogHelper.defaultPairingId(from: appState.catalog, config: appState.config)
             }
             runWrite()
         }
@@ -235,7 +235,7 @@ public struct RunesWriteView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if let runes = first.runes, !runes.isEmpty {
                         Text(runes)
-                            .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body)
+                            .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body, fontName: activeRunicFontName)
                             .foregroundStyle(WurdaColor.textPrimary)
                     }
                     Text(appState.config.inscriptionsCredit)

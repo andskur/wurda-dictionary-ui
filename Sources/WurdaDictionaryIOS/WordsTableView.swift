@@ -623,7 +623,7 @@ private final class WordRowCell: UITableViewCell, UIPointerInteractionDelegate {
         focusRingView.layer.cornerRadius = WurdaRadius.control
         focusRingView.layer.cornerCurve = .continuous
         focusRingView.layer.borderWidth = 1.5
-        focusRingView.layer.borderColor = WurdaAccent.red.focusUIColor.cgColor
+        focusRingView.layer.borderColor = nil
         focusRingView.translatesAutoresizingMaskIntoConstraints = false
         focusRingView.isHidden = true
         contentView.addSubview(focusRingView)

@@ -52,11 +52,19 @@ public struct MoreTabView: View {
     }
 
     private var showInscriptionsLink: Bool {
-        !appState.config.iosTabs.contains(.inscriptions)
+        MoreMenuVisibility.showInscriptions(config: appState.config)
     }
 
     private var showVerseLink: Bool {
-        !appState.config.iosTabs.contains(.verse)
+        MoreMenuVisibility.showVerse(config: appState.config)
+    }
+
+    private var defaultRunicFontName: String? {
+        let variant = RunicCatalogHelper.variant(
+            for: RunicCatalogHelper.defaultPairingId(from: appState.catalog, config: appState.config),
+            in: appState.catalog
+        )
+        return appState.config.customRunicFontName(forScriptId: variant?.scriptId)
     }
 
     private var defaultWordID: String? {
@@ -284,6 +292,31 @@ public struct MoreTabView: View {
                             )
                         }
                     }
+                    .navigationDestination(for: WordRoute.self) { route in
+                        WordDetailView(
+                            appState: appState,
+                            entryIDOrLemma: route.idOrLemma,
+                            onOpenWord: { next in detailPath.append(.word(next)) },
+                            onOpenInscription: { next in detailPath.append(.inscription(next)) },
+                            onOpenDescendants: { next in detailPath.append(.descendants(next)) }
+                        )
+                    }
+                    .navigationDestination(for: InscriptionRoute.self) { route in
+                        InscriptionDetailView(
+                            appState: appState,
+                            idOrSignum: route.idOrSignum,
+                            onOpenWord: { next in detailPath.append(.word(next)) }
+                        )
+                    }
+                    .navigationDestination(for: DescendantsRoute.self) { route in
+                        DescendantsDetailView(
+                            appState: appState,
+                            entryID: route.entryID,
+                            lemma: route.lemma,
+                            gloss: route.gloss,
+                            attested: route.attested
+                        )
+                    }
             }
             .background(WurdaColor.bgPage.ignoresSafeArea())
         }
@@ -312,7 +345,8 @@ public struct MoreTabView: View {
                 onOpenWord: { next in detailPath.append(.word(next)) }
             )
         case .verse:
-            VerseTabView(appState: appState)
+            VerseContentView(appState: appState, showsHeaderTitle: true)
+                .toolbar(.hidden, for: .navigationBar)
         case .labels:
             LabelsGuideView(config: appState.config, isSplitDetailRoot: true)
         case .licences:
@@ -357,7 +391,7 @@ public struct MoreTabView: View {
                         }
                     )
                 case .verse:
-                    VerseTabView(appState: appState)
+                    VerseContentView(appState: appState, showsHeaderTitle: false)
                 case .labels:
                     LabelsGuideView(config: appState.config)
                 case .licences:
@@ -387,7 +421,7 @@ public struct MoreTabView: View {
                         }
                     )
                 case .verse:
-                    VerseTabView(appState: appState)
+                    VerseContentView(appState: appState, showsHeaderTitle: false)
                 case .labels:
                     LabelsGuideView(config: appState.config)
                 case .licences:
@@ -475,7 +509,7 @@ public struct MoreTabView: View {
                 } label: {
                     menuRow(
                         title: "How to read the labels",
-                        subtitle: "Attested, reconstructed, and what the asterisk means"
+                        subtitle: appState.config.labelsGuideMenuSubtitle
                     )
                 }
                 .buttonStyle(.plain)
@@ -486,7 +520,7 @@ public struct MoreTabView: View {
                 } label: {
                     menuRow(
                         title: "How to read the labels",
-                        subtitle: "Attested, reconstructed, and what the asterisk means"
+                        subtitle: appState.config.labelsGuideMenuSubtitle
                     )
                 }
                 .buttonStyle(.plain)
@@ -698,7 +732,7 @@ public struct MoreTabView: View {
 
             if let runes = detail.runes, !runes.text.isEmpty {
                 Text(runes.text)
-                    .wurdaRunicFont(baseSize: WurdaFontMetrics.headingSize, relativeTo: .title3)
+                    .wurdaRunicFont(baseSize: WurdaFontMetrics.headingSize, relativeTo: .title3, fontName: defaultRunicFontName)
                     .foregroundStyle(WurdaColor.textPrimary)
             }
 
@@ -732,7 +766,7 @@ public struct MoreTabView: View {
             }
         }
 
-        let byID = Dictionary(index.entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = appState.wordIndexByID
         let items = FeaturedContent.carvedInRunes(config: appState.config)
             .filter { $0.entryId != wotdDetail?.id }
             .prefix(3)

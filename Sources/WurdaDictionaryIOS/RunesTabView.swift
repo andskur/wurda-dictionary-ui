@@ -53,11 +53,7 @@ public struct RunesTabView: View {
                     case .read:
                         RunesReadView(appState: appState)
                     case .name:
-                        if appState.config.showNameBuilder {
-                            NameBuilderView(appState: appState)
-                        } else {
-                            RunesWriteView(appState: appState)
-                        }
+                        NameBuilderView(appState: appState)
                     }
                 }
                 .padding(.horizontal, WurdaSpace.s4)

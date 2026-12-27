@@ -50,7 +50,7 @@ public struct SavedTabView: View {
     }
 
     private var entriesByID: [String: WordIndex.Entry] {
-        Dictionary((appState.wordIndex?.entries ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        appState.wordIndexByID
     }
 
     private var effectivePadSelection: PadDetailSelection? {

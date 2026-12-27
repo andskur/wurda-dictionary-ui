@@ -55,27 +55,20 @@ public struct WordsTabView: View {
         WordIndexBrowsing.KindFilter.availableFilters(includeCarved: appState.config.showCarvedFilter)
     }
 
-    private var primaryHits: [SearchHit] {
-        let primaryCode = appState.config.languageCode
-        let secondarySet = Set(appState.config.secondaryLanguageCodes)
-        return searchHits.filter { hit in
-            guard hit.matched.kind != .headwordTypo else { return false }
-            if secondarySet.isEmpty { return true }
-            return primaryCode == hit.language || !secondarySet.contains(hit.language)
-        }
+    private var splitSearchResult: DictionarySearchHelper.SplitResult {
+        DictionarySearchHelper.splitSearchHits(searchHits, config: appState.config)
     }
 
-    private var secondaryHitSections: [(code: String, title: String, hits: [SearchHit])] {
-        appState.config.secondaryLanguageCodes.compactMap { code in
-            let hits = searchHits.filter { $0.matched.kind != .headwordTypo && code == $0.language }
-            guard !hits.isEmpty else { return nil }
-            let title = appState.config.secondaryLanguageSectionTitles[code] ?? code
-            return (code: code, title: title, hits: hits)
-        }
+    private var primaryHits: [SearchHit] {
+        splitSearchResult.primaryHits
+    }
+
+    private var secondaryHitSections: [DictionarySearchHelper.SecondarySection] {
+        splitSearchResult.secondarySections
     }
 
     private var typoHits: [SearchHit] {
-        searchHits.filter { $0.matched.kind == .headwordTypo }
+        splitSearchResult.typoHits
     }
 
     private var filteredCount: Int {
@@ -93,14 +86,13 @@ public struct WordsTabView: View {
 
     private var orderedVisibleEntryIDs: [String] {
         if !trimmedQuery.isEmpty {
-            let secondaryIDs = secondaryHitSections.flatMap { $0.hits.map(\.entryId) }
-            return (primaryHits.map(\.entryId) + secondaryIDs + typoHits.map(\.entryId))
+            return splitSearchResult.orderedEntryIDs
         }
         return cachedSections.flatMap { $0.entries.map(\.id) }
     }
 
     private var indexByID: [String: WordIndex.Entry] {
-        Dictionary((appState.wordIndex?.entries ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        appState.wordIndexByID
     }
 
     public var body: some View {
@@ -526,7 +518,9 @@ public struct WordsTabView: View {
     private func resultButton(_ hit: SearchHit, isRegularSplit: Bool, isCarved: Bool) -> some View {
         let isSelected = isRegularSplit && activeRightPaneWordID == hit.entryId
         let isFocused = isRegularSplit && keyboardFocusedEntryID == hit.entryId && !isSelected
-        let matchNote: String? = hit.matched.kind == .headwordVariant ? AppFormatting.searchMatchLabel(hit.matched) : nil
+        let matchNote: String? = (appState.config.showHeadwordVariantMatchNote && hit.matched.kind == .headwordVariant)
+            ? AppFormatting.searchMatchLabel(hit.matched)
+            : nil
 
         return Button {
             KeyboardDismissal.dismiss()
@@ -616,9 +610,8 @@ public struct WordsTabView: View {
         }
         guard let engine = appState.engine else { return }
 
-        let searchLanguage: String? = appState.config.secondaryLanguageCodes.isEmpty
-            ? appState.config.languageCode
-            : nil
+        let primaryLanguage = appState.config.languageCode
+        let secondaryLanguages = appState.config.secondaryLanguageCodes
 
         isSearching = true
         searchError = nil
@@ -628,16 +621,43 @@ public struct WordsTabView: View {
             }
             guard !Task.isCancelled else { return }
             do {
-                let res = try await engine.search(SearchRequest(
-                    query: currentQuery,
-                    language: searchLanguage,
-                    mode: .auto,
-                    limit: 40,
-                    typos: true,
-                    attestedOnly: false
-                ))
-                guard !Task.isCancelled else { return }
-                searchHits = res.hits
+                if secondaryLanguages.isEmpty {
+                    let res = try await engine.search(SearchRequest(
+                        query: currentQuery,
+                        language: primaryLanguage,
+                        mode: .auto,
+                        limit: 40,
+                        typos: true,
+                        attestedOnly: false
+                    ))
+                    guard !Task.isCancelled else { return }
+                    searchHits = res.hits
+                } else {
+                    var batches: [[SearchHit]] = []
+                    let primaryRes = try await engine.search(SearchRequest(
+                        query: currentQuery,
+                        language: primaryLanguage,
+                        mode: .auto,
+                        limit: 40,
+                        typos: true,
+                        attestedOnly: false
+                    ))
+                    batches.append(primaryRes.hits)
+                    for secondaryCode in secondaryLanguages {
+                        if let secRes = try? await engine.search(SearchRequest(
+                            query: currentQuery,
+                            language: secondaryCode,
+                            mode: .auto,
+                            limit: 20,
+                            typos: true,
+                            attestedOnly: false
+                        )) {
+                            batches.append(secRes.hits)
+                        }
+                    }
+                    guard !Task.isCancelled else { return }
+                    searchHits = DictionarySearchHelper.mergeHits(batches)
+                }
                 isSearching = false
             } catch {
                 guard !Task.isCancelled else { return }

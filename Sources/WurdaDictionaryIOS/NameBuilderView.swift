@@ -19,10 +19,18 @@ public struct NameBuilderView: View {
     @State private var showSecondPicker = false
     @State private var pickerQuery = ""
 
-    public init(appState: AppState, defaultFirst: String = "wulfa", defaultSecond: String = "harjaz") {
+    public init(appState: AppState, defaultFirst: String? = nil, defaultSecond: String? = nil) {
         self.appState = appState
-        self._firstSelection = State(initialValue: defaultFirst)
-        self._secondSelection = State(initialValue: defaultSecond)
+        self._firstSelection = State(initialValue: defaultFirst ?? appState.config.nameBuilderDefaultFirst)
+        self._secondSelection = State(initialValue: defaultSecond ?? appState.config.nameBuilderDefaultSecond)
+    }
+
+    private var defaultRunicFontName: String? {
+        let variant = RunicCatalogHelper.variant(
+            for: RunicCatalogHelper.defaultPairingId(from: appState.catalog, config: appState.config),
+            in: appState.catalog
+        )
+        return appState.config.customRunicFontName(forScriptId: variant?.scriptId)
     }
 
     private var selectedFirstItem: NameElementListItem? {
@@ -89,7 +97,8 @@ public struct NameBuilderView: View {
                     transliteration: result.name,
                     scriptName: result.classLabel,
                     badgeText: status.displayName,
-                    badgeTone: status.labelTone
+                    badgeTone: status.labelTone,
+                    runicFontName: defaultRunicFontName
                 )
 
                 SectionCard(title: "What it is built from") {
@@ -118,7 +127,7 @@ public struct NameBuilderView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                                 if !citation.carvedRunes.isEmpty {
                                     Text(citation.carvedRunes)
-                                        .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body)
+                                        .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body, fontName: defaultRunicFontName)
                                         .foregroundStyle(WurdaColor.textPrimary)
                                 }
                                 Text(appState.config.inscriptionsCredit)

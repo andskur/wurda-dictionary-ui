@@ -23,6 +23,14 @@ public struct CompareView: View {
         self._wordIDs = State(initialValue: Array(initialWords.prefix(8)))
     }
 
+    private var defaultRunicFontName: String? {
+        let variant = RunicCatalogHelper.variant(
+            for: RunicCatalogHelper.defaultPairingId(from: appState.catalog, config: appState.config),
+            in: appState.catalog
+        )
+        return appState.config.customRunicFontName(forScriptId: variant?.scriptId)
+    }
+
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: WurdaSpace.s4) {
@@ -173,7 +181,7 @@ public struct CompareView: View {
                                     Group {
                                         if row.2 && val != "\u{2013}" {
                                             Text(val)
-                                                .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body)
+                                                .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body, fontName: defaultRunicFontName)
                                         } else {
                                             Text(WurdaTypography.lemmaDisplayString(val))
                                                 .font(WurdaTypography.body)

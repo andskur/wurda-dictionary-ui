@@ -7,6 +7,39 @@ import WurdaDesignUI
 import WurdaDictionaryCore
 
 public struct VerseTabView: View {
+    public typealias Mode = VerseContentView.Mode
+
+    @Bindable var appState: AppState
+
+    public init(appState: AppState) {
+        self.appState = appState
+    }
+
+    public var body: some View {
+        NavigationStack {
+            VerseContentView(appState: appState, showsHeaderTitle: true)
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: WordRoute.self) { route in
+                    WordDetailView(appState: appState, entryIDOrLemma: route.idOrLemma)
+                }
+                .navigationDestination(for: InscriptionRoute.self) { route in
+                    InscriptionDetailView(appState: appState, idOrSignum: route.idOrSignum)
+                }
+                .navigationDestination(for: DescendantsRoute.self) { route in
+                    DescendantsDetailView(
+                        appState: appState,
+                        entryID: route.entryID,
+                        lemma: route.lemma,
+                        gloss: route.gloss,
+                        attested: route.attested
+                    )
+                }
+        }
+    }
+}
+
+/// Stack-less Verse screen embedded inside `VerseTabView` or pushed from `MoreTabView`.
+public struct VerseContentView: View {
     public enum Mode: String, CaseIterable, Identifiable, Sendable {
         case alliterate = "Alliterate"
         case rhyme = "Rhyme"
@@ -15,6 +48,8 @@ public struct VerseTabView: View {
     }
 
     @Bindable var appState: AppState
+    let showsHeaderTitle: Bool
+
     @Environment(\.wurdaAccent) private var accent
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var mode: Mode = .rhyme
@@ -25,9 +60,10 @@ public struct VerseTabView: View {
     @State private var isLoading = false
     @State private var workTask: Task<Void, Never>?
 
-    public init(appState: AppState) {
+    public init(appState: AppState, showsHeaderTitle: Bool = false) {
         self.appState = appState
-        self._query = State(initialValue: appState.config.verseExampleEntryId)
+        self.showsHeaderTitle = showsHeaderTitle
+        self._query = State(initialValue: appState.config.verseExample)
     }
 
     private var isRegularPad: Bool {
@@ -39,84 +75,70 @@ public struct VerseTabView: View {
     }
 
     private var examples: [String] {
-        appState.config.verseEasyToRhymeIds
+        appState.config.verseEasyToRhymeLemmas
     }
 
     public var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: WurdaSpace.s4) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: WurdaSpace.s4) {
+                if showsHeaderTitle {
                     Text("Verse")
                         .font(WurdaTypography.title)
                         .foregroundStyle(WurdaColor.textPrimary)
                         .accessibilityAddTraits(.isHeader)
+                }
 
-                    Picker("Verse mode", selection: $mode) {
-                        ForEach(Mode.allCases) { item in
-                            Text(item.rawValue).tag(item)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    SearchField(
-                        text: $query,
-                        prompt: "Enter a \(appState.config.languageName) word",
-                        onSubmit: {
-                            KeyboardDismissal.dismiss()
-                            runLookup(immediate: true)
-                        }
-                    )
-                    .submitLabel(.search)
-
-                    if trimmedQuery.isEmpty {
-                        if !examples.isEmpty {
-                            exampleChips
-                        }
-                    } else if isLoading {
-                        ProgressView("Searching...")
-                            .padding(.vertical, WurdaSpace.s3)
-                    } else if let errorMessage {
-                        Text(errorMessage)
-                            .font(WurdaTypography.body)
-                            .foregroundStyle(accent.accent)
-                    } else {
-                        resultsContent
+                Picker("Verse mode", selection: $mode) {
+                    ForEach(Mode.allCases) { item in
+                        Text(item.rawValue).tag(item)
                     }
                 }
-                .padding(.horizontal, WurdaSpace.s4)
-                .padding(.top, WurdaSpace.s3)
-                .padding(.bottom, WurdaSpace.s6)
-                .frame(maxWidth: isRegularPad ? 840 : 700, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .center)
-            }
-            .background(WurdaColor.bgPage.ignoresSafeArea())
-            .scrollDismissesKeyboard(.immediately)
-            .dismissKeyboardOnBackgroundTap()
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: WordRoute.self) { route in
-                WordDetailView(appState: appState, entryIDOrLemma: route.idOrLemma)
-            }
-            .navigationDestination(for: InscriptionRoute.self) { route in
-                InscriptionDetailView(appState: appState, idOrSignum: route.idOrSignum)
-            }
-            .navigationDestination(for: DescendantsRoute.self) { route in
-                DescendantsDetailView(
-                    appState: appState,
-                    entryID: route.entryID,
-                    lemma: route.lemma,
-                    gloss: route.gloss,
-                    attested: route.attested
+                .pickerStyle(.segmented)
+
+                SearchField(
+                    text: $query,
+                    prompt: "Enter a \(appState.config.languageName) word",
+                    onSubmit: {
+                        KeyboardDismissal.dismiss()
+                        runLookup(immediate: true)
+                    }
                 )
+                .submitLabel(.search)
+
+                if trimmedQuery.isEmpty {
+                    if !examples.isEmpty {
+                        exampleChips
+                    }
+                } else if isLoading {
+                    ProgressView("Searching...")
+                        .padding(.vertical, WurdaSpace.s3)
+                } else if let errorMessage {
+                    Text(errorMessage)
+                        .font(WurdaTypography.body)
+                        .foregroundStyle(accent.accent)
+                } else {
+                    resultsContent
+                }
             }
-            .onAppear { runLookup() }
-            .onChange(of: query) { _, _ in runLookup() }
-            .onChange(of: mode) { _, _ in
-                KeyboardDismissal.dismiss()
-                runLookup()
-            }
-            .onDisappear {
-                KeyboardDismissal.dismiss()
-            }
+            .padding(.horizontal, WurdaSpace.s4)
+            .padding(.top, WurdaSpace.s3)
+            .padding(.bottom, WurdaSpace.s6)
+            .frame(maxWidth: isRegularPad ? 840 : 700, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .background(WurdaColor.bgPage.ignoresSafeArea())
+        .scrollDismissesKeyboard(.immediately)
+        .dismissKeyboardOnBackgroundTap()
+        .navigationTitle(showsHeaderTitle ? "" : "Verse")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { runLookup() }
+        .onChange(of: query) { _, _ in runLookup() }
+        .onChange(of: mode) { _, _ in
+            KeyboardDismissal.dismiss()
+            runLookup()
+        }
+        .onDisappear {
+            KeyboardDismissal.dismiss()
         }
     }
 
@@ -170,7 +192,7 @@ public struct VerseTabView: View {
     }
 
     private func hitList(_ hits: [ProsodyHit]) -> some View {
-        let indexByID = Dictionary((appState.wordIndex?.entries ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let indexByID = appState.wordIndexByID
         return VStack(spacing: 0) {
             ForEach(Array(hits.enumerated()), id: \.element.entryId) { idx, hit in
                 NavigationLink(value: WordRoute(idOrLemma: hit.entryId)) {
