@@ -1,0 +1,47 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "WurdaDictionaryUI",
+    platforms: [
+        .iOS(.v17),
+        .macOS(.v14),
+        .watchOS("27.0"),
+    ],
+    products: [
+        .library(name: "WurdaDictionaryCore", targets: ["WurdaDictionaryCore"]),
+        .executable(name: "WordIndexGenerator", targets: ["WordIndexGenerator"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/andskur/wurda-swift.git", exact: "0.10.0"),
+        .package(url: "https://github.com/andskur/wurda-design.git", exact: "0.1.0"),
+    ],
+    targets: [
+        .target(
+            name: "WurdaDictionaryCore",
+            dependencies: [
+                .product(name: "Wurda", package: "wurda-swift"),
+                .product(name: "WurdaDesign", package: "wurda-design"),
+                .product(name: "WurdaDesignUI", package: "wurda-design"),
+            ],
+            path: "Sources/WurdaDictionaryCore"
+        ),
+        .executableTarget(
+            name: "WordIndexGenerator",
+            dependencies: [
+                .product(name: "Wurda", package: "wurda-swift"),
+            ],
+            path: "Sources/WordIndexGenerator"
+        ),
+        .testTarget(
+            name: "WurdaDictionaryCoreTests",
+            dependencies: [
+                "WurdaDictionaryCore",
+                .product(name: "Wurda", package: "wurda-swift"),
+                .product(name: "WurdaDesign", package: "wurda-design"),
+                .product(name: "WurdaDesignUI", package: "wurda-design"),
+            ],
+            path: "Tests/WurdaDictionaryCoreTests"
+        ),
+    ]
+)

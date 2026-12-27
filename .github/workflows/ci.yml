@@ -86,3 +86,47 @@ jobs:
             echo "::error::Data packs and generated word-index.json must never be committed." >&2
             exit 1
           fi
+
+      - name: Check no language-specific branches exist in package sources
+        run: |
+          if git grep -nE 'language[[:space:]]*==|languageCode[[:space:]]*==' -- Sources/; then
+            echo "::error::Shared package sources must not branch on language codes." >&2
+            exit 1
+          fi
+
+  swift-build-and-test:
+    name: Swift Package Build and Tests
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check Xcode version
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Build and test WurdaDictionaryCore and WordIndexGenerator (macOS)
+        run: |
+          swift build --disable-keychain
+          xcodebuild test \
+            -scheme WurdaDictionaryCore \
+            -destination "platform=macOS" \
+            -derivedDataPath .build/dd-macos
+
+      - name: Build WurdaDictionaryCore (generic iOS)
+        run: |
+          xcodebuild build \
+            -scheme WurdaDictionaryCore \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath .build/dd-ios
+
+      - name: Build WurdaDictionaryCore (generic watchOS)
+        run: |
+          xcodebuild build \
+            -scheme WurdaDictionaryCore \
+            -destination "generic/platform=watchOS" \
+            -derivedDataPath .build/dd-watchos
