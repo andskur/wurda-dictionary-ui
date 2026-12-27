@@ -85,6 +85,12 @@ public enum WordIndexBrowsing {
         switch alphabet.mode {
         case .dataDriven:
             let precomposed = first.precomposedStringWithCanonicalMapping
+            if let mapped = alphabet.foldMap[precomposed] {
+                return mapped
+            }
+            if let scalar = precomposed.unicodeScalars.first, scalar.value >= 0x16A0 && scalar.value <= 0x16FF {
+                return "-"
+            }
             return precomposed.isEmpty ? "-" : precomposed
         case .folded:
             if let mapped = alphabet.foldMap[first] {
