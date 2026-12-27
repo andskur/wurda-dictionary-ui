@@ -238,6 +238,11 @@ struct WurdaDictionaryCoreTests {
         #expect(reloaded == original)
 
         let state = AppState(config: Self.makeSampleConfig(), savedDataURL: nil, syncStateURL: nil)
+        #expect(state.catalog == nil)
+        #expect(state.config.runesReadExample == "ᚺᛁᛚᛞᛁᛉ")
+        #expect(state.config.showInscriptionCountryFilter == false)
+        #expect(state.config.nameBuilderFallbackSignum == "DR 12")
+        #expect(state.config.nameBuilderFallbackText.contains("Hlewagastiz"))
         #expect(state.savedWords.isEmpty)
         state.toggleSaved("gem-pro/wulfaz-1")
         #expect(state.isSaved("gem-pro/wulfaz-1"))
@@ -280,5 +285,269 @@ struct WurdaDictionaryCoreTests {
         } catch let error as WordIndex.LoadError {
             #expect(error == .packDigestMismatch(expected: "bbbb", actual: "aaaa"))
         }
+    }
+
+    @Test("AppConfig iOS defaults preserve Proto-Germanic 2.1.0 values")
+    func appConfigIOSDefaultsMatchPGD() {
+        let cfg = Self.makeSampleConfig()
+        #expect(cfg.runesReadExample == "ᚺᛁᛚᛞᛁᛉ")
+        #expect(cfg.runesWriteExample == "hurną")
+        #expect(cfg.verseExample == "hurną")
+        #expect(cfg.verseEasyToRhymeLemmas == ["hurną", "stainaz", "dagaz", "landą", "handuz", "harjaz"])
+        #expect(cfg.inscriptionsSearchPlaceholder == "Search signum, place, object or runes")
+        #expect(cfg.labelsGuideMenuSubtitle == "Attested, reconstructed, and what the asterisk means")
+        #expect(cfg.nameBuilderDefaultFirst == "wulfa")
+        #expect(cfg.nameBuilderDefaultSecond == "harjaz")
+        #expect(cfg.showHeadwordVariantMatchNote == false)
+        #expect(cfg.runeKeyboardOverrideKeys.count == 24)
+        #expect(cfg.runeKeyboardOverrideKeys[12].rune == "ᛇ")
+        #expect(cfg.runeKeyboardOverrideKeys[13].rune == "ᛈ")
+        #expect(cfg.runeKeyboardOverrideKeys.suffix(3).map(\.letter) == ["ŋ", "d", "o"])
+    }
+
+    @Test("RunicCatalogHelper respects PGD override, prefers standard over kylver, and falls back safely")
+    func runicCatalogHelperKeyboardAndChips() {
+        let letters = [
+            ScriptLetter(id: "i2", char: "ᛇ", translit: "ï", aett: 2, sounds: [], disputed: false),
+            ScriptLetter(id: "p", char: "ᛈ", translit: "p", aett: 2, sounds: [], disputed: false),
+            ScriptLetter(id: "f", char: "ᚠ", translit: "f", aett: 1, sounds: [], disputed: false),
+        ]
+        let script = ScriptSummary(
+            id: "elder-futhark",
+            name: "Elder Futhark",
+            rulePackVersion: "1",
+            letters: letters,
+            rowOrders: [
+                "kylver": ["p", "i2", "f"],
+                "standard": ["f", "i2", "p"],
+            ]
+        )
+        let variant = RuneVariantInfo(
+            pairingId: "gem-pro.elder-futhark",
+            scriptId: "elder-futhark",
+            scriptName: "Elder Futhark",
+            orthographyId: "ef",
+            keyFamily: nil,
+            fontNote: nil,
+            basis: BasisRef(kind: "attested", textId: "test", text: "test")
+        )
+        let altVariant = RuneVariantInfo(
+            pairingId: "non.younger-futhark-long",
+            scriptId: "elder-futhark",
+            scriptName: "Younger Futhark",
+            orthographyId: "yf-long",
+            keyFamily: "long-branch",
+            fontNote: nil,
+            basis: BasisRef(kind: "attested", textId: "test", text: "test")
+        )
+        let catalog = Catalog(
+            languages: [LanguageInfo(code: "gem-pro", name: "Proto-Germanic", hasLoadedPack: true, variants: [variant, altVariant])],
+            scripts: [script],
+            variants: [variant, altVariant]
+        )
+
+        // Default PGD config uses override keys (ï before p, ending ŋ d o)
+        let pgdCfg = Self.makeSampleConfig()
+        let pgdKeys = RunicCatalogHelper.keyboardKeys(for: "gem-pro.elder-futhark", in: catalog, config: pgdCfg)
+        #expect(pgdKeys.count == 24)
+        #expect(pgdKeys[12].letter == "ï")
+        #expect(pgdKeys[13].letter == "p")
+
+        // Without override keys, prefers "standard" over alphabetically earlier "kylver"
+        let catalogCfg = AppConfig(
+            appDisplayName: "Test",
+            languageName: "Test",
+            languageCode: "gem-pro",
+            defaultPairingId: "missing.pairing",
+            scriptName: "Elder Futhark",
+            orthographyNote: "",
+            lexiconPackPrefixes: ["lex"],
+            inscriptionsPackPrefixes: ["ins"],
+            alphabetConfig: .protoGermanic,
+            wordOfTheDayStrategy: .fixedList([]),
+            carvedInRunes: [],
+            runeKeyboardOverrideKeys: [],
+            licencesSubtitle: "",
+            appLicenseSummary: "",
+            fontCredits: [],
+            appSourceURL: URL(string: "https://example.com")!
+        )
+        let stdKeys = RunicCatalogHelper.keyboardKeys(for: "gem-pro.elder-futhark", in: catalog, config: catalogCfg)
+        #expect(stdKeys.map(\.letter) == ["f", "ï", "p"])
+        #expect(RunicCatalogHelper.defaultPairingId(from: catalog, config: catalogCfg) == "gem-pro.elder-futhark")
+        #expect(RunicCatalogHelper.chipTitle(for: altVariant) == "Younger Futhark (Long Branch)")
+        #expect(RunicCatalogHelper.chipTitle(for: variant) == "Elder Futhark")
+
+        // Explicit row order wins when configured
+        let kylverCfg = AppConfig(
+            appDisplayName: "Test",
+            languageName: "Test",
+            languageCode: "gem-pro",
+            defaultPairingId: "gem-pro.elder-futhark",
+            scriptName: "Elder Futhark",
+            orthographyNote: "",
+            lexiconPackPrefixes: ["lex"],
+            inscriptionsPackPrefixes: ["ins"],
+            alphabetConfig: .protoGermanic,
+            wordOfTheDayStrategy: .fixedList([]),
+            carvedInRunes: [],
+            runeKeyboardRowOrder: "kylver",
+            runeKeyboardOverrideKeys: [],
+            licencesSubtitle: "",
+            appLicenseSummary: "",
+            fontCredits: [],
+            appSourceURL: URL(string: "https://example.com")!
+        )
+        let kylverKeys = RunicCatalogHelper.keyboardKeys(for: "gem-pro.elder-futhark", in: catalog, config: kylverCfg)
+        #expect(kylverKeys.map(\.letter) == ["p", "ï", "f"])
+    }
+
+    @Test("DictionarySearchHelper splits primary, secondary, and typo hits and deduplicates merges")
+    func dictionarySearchHelperSplitAndMerge() {
+        let cfg = AppConfig(
+            appDisplayName: "Old Norse Dictionary",
+            languageName: "Old Norse",
+            languageCode: "non",
+            secondaryLanguageCodes: ["gmq-ogt"],
+            secondaryLanguageSectionTitles: ["gmq-ogt": "Old Gutnish"],
+            defaultPairingId: "non.younger-futhark-long",
+            scriptName: "Younger Futhark",
+            orthographyNote: "",
+            lexiconPackPrefixes: ["lex"],
+            inscriptionsPackPrefixes: ["ins"],
+            alphabetConfig: .oldNorse,
+            wordOfTheDayStrategy: .fixedList([]),
+            carvedInRunes: [],
+            licencesSubtitle: "",
+            appLicenseSummary: "",
+            fontCredits: [],
+            appSourceURL: URL(string: "https://example.com")!
+        )
+        let primaryHit = SearchHit(
+            entryId: "non/konungr-1",
+            language: "non",
+            lemma: "konungr",
+            pos: "noun",
+            gender: "m",
+            class: nil,
+            glossPreview: "king",
+            matched: SearchMatchKind(kind: .gloss, edits: nil, sense: nil, slot: nil),
+            score: 100,
+            label: Label(kind: .attested, inscriptions: [], checkedAgainst: nil)
+        )
+        let secondaryHit = SearchHit(
+            entryId: "gmq-ogt/cunungr-1",
+            language: "gmq-ogt",
+            lemma: "cunungr",
+            pos: "noun",
+            gender: "m",
+            class: nil,
+            glossPreview: "king",
+            matched: SearchMatchKind(kind: .gloss, edits: nil, sense: nil, slot: nil),
+            score: 90,
+            label: Label(kind: .attested, inscriptions: [], checkedAgainst: nil)
+        )
+        let typoHit = SearchHit(
+            entryId: "non/konr-1",
+            language: "non",
+            lemma: "konr",
+            pos: "noun",
+            gender: "m",
+            class: nil,
+            glossPreview: "noble",
+            matched: SearchMatchKind(kind: .headwordTypo, edits: 1, sense: nil, slot: nil),
+            score: 50,
+            label: Label(kind: .attested, inscriptions: [], checkedAgainst: nil)
+        )
+        let merged = DictionarySearchHelper.mergeHits([[primaryHit], [secondaryHit, primaryHit, typoHit]])
+        #expect(merged.count == 3)
+
+        let split = DictionarySearchHelper.splitSearchHits(merged, config: cfg)
+        #expect(split.primaryHits.map(\.entryId) == ["non/konungr-1"])
+        #expect(split.secondarySections.count == 1)
+        #expect(split.secondarySections[0].title == "Old Gutnish")
+        #expect(split.secondarySections[0].hits.map(\.entryId) == ["gmq-ogt/cunungr-1"])
+        #expect(split.typoHits.map(\.entryId) == ["non/konr-1"])
+        #expect(split.orderedEntryIDs == ["non/konungr-1", "gmq-ogt/cunungr-1", "non/konr-1"])
+    }
+
+    @Test("InscriptionFilterHelper filters by chip prefix and country and formats empty state")
+    func inscriptionFilterHelperChipCountryAndEmptyState() {
+        let cfg = AppConfig(
+            appDisplayName: "Test",
+            languageName: "Old Norse",
+            languageCode: "non",
+            defaultPairingId: "non.younger-futhark-long",
+            scriptName: "Younger Futhark",
+            orthographyNote: "",
+            lexiconPackPrefixes: ["lex"],
+            inscriptionsPackPrefixes: ["ins"],
+            alphabetConfig: .oldNorse,
+            inscriptionFilterChips: [
+                .init(key: "all", title: "All", corpusPrefix: nil),
+                .init(key: "dr", title: "DR", corpusPrefix: "DR "),
+            ],
+            wordOfTheDayStrategy: .fixedList([]),
+            carvedInRunes: [],
+            licencesSubtitle: "",
+            appLicenseSummary: "",
+            fontCredits: [],
+            appSourceURL: URL(string: "https://example.com")!
+        )
+        let dr = InscriptionSummary(
+            id: "DR 42",
+            signum: "DR 42",
+            findPlace: InscriptionFindPlace(place: "Jelling", parish: nil, district: nil, municipality: nil, country: "DK"),
+            objectTypeSv: nil,
+            objectTypeEn: "runestone",
+            dating: InscriptionDatingInfo(text: "965", period: "viking-age", yearFrom: 965, yearTo: 965),
+            transliteration: "haraltr",
+            runes: "ᚼᛅᚱᛅᛚᛏᚱ",
+            attestsCount: 0
+        )
+        let ir = InscriptionSummary(
+            id: "IR 1",
+            signum: "IR 1",
+            findPlace: InscriptionFindPlace(place: "Dublin", parish: nil, district: nil, municipality: nil, country: "IE"),
+            objectTypeSv: nil,
+            objectTypeEn: "runestone",
+            dating: InscriptionDatingInfo(text: "1000", period: "viking-age", yearFrom: 1000, yearTo: 1000),
+            transliteration: "kuni",
+            runes: nil,
+            attestsCount: 0
+        )
+        #expect(InscriptionFilterHelper.availableCountries(in: [dr, ir]).count == 2)
+        #expect(InscriptionFilterHelper.filteredInscriptions([dr, ir], query: "", selectedChipKey: "dr", selectedCountry: nil, config: cfg).map(\.id) == ["DR 42"])
+        #expect(InscriptionFilterHelper.filteredInscriptions([dr, ir], query: "", selectedChipKey: "all", selectedCountry: "IE", config: cfg).map(\.id) == ["IR 1"])
+        #expect(InscriptionFilterHelper.emptyStateMessage(query: "", hasActiveFilter: true) == "No inscriptions matched these filters.")
+        #expect(InscriptionFilterHelper.emptyStateMessage(query: "xyz", hasActiveFilter: false) == "No inscriptions matched \u{201C}xyz\u{201D}.")
+    }
+
+    @Test("MoreMenuVisibility follows configured iosTabs")
+    func moreMenuVisibilityMatchesTabs() {
+        let pgdCfg = Self.makeSampleConfig()
+        #expect(MoreMenuVisibility.showInscriptions(config: pgdCfg) == true)
+        #expect(MoreMenuVisibility.showVerse(config: pgdCfg) == false)
+
+        let onCfg = AppConfig(
+            appDisplayName: "Old Norse Dictionary",
+            languageName: "Old Norse",
+            languageCode: "non",
+            defaultPairingId: "non.younger-futhark-long",
+            scriptName: "Younger Futhark",
+            orthographyNote: "",
+            lexiconPackPrefixes: ["lex"],
+            inscriptionsPackPrefixes: ["ins"],
+            iosTabs: [.words, .runes, .inscriptions, .saved, .more],
+            alphabetConfig: .oldNorse,
+            wordOfTheDayStrategy: .fixedList([]),
+            carvedInRunes: [],
+            licencesSubtitle: "",
+            appLicenseSummary: "",
+            fontCredits: [],
+            appSourceURL: URL(string: "https://example.com")!
+        )
+        #expect(MoreMenuVisibility.showInscriptions(config: onCfg) == false)
+        #expect(MoreMenuVisibility.showVerse(config: onCfg) == true)
     }
 }

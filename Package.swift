@@ -10,6 +10,7 @@ let package = Package(
     ],
     products: [
         .library(name: "WurdaDictionaryCore", targets: ["WurdaDictionaryCore"]),
+        .library(name: "WurdaDictionaryIOS", targets: ["WurdaDictionaryIOS"]),
         .executable(name: "WordIndexGenerator", targets: ["WordIndexGenerator"]),
     ],
     dependencies: [
@@ -25,6 +26,19 @@ let package = Package(
                 .product(name: "WurdaDesignUI", package: "wurda-design"),
             ],
             path: "Sources/WurdaDictionaryCore"
+        ),
+        .target(
+            name: "WurdaDictionaryIOS",
+            dependencies: [
+                "WurdaDictionaryCore",
+                .product(name: "Wurda", package: "wurda-swift"),
+                .product(name: "WurdaDesign", package: "wurda-design"),
+                .product(name: "WurdaDesignUI", package: "wurda-design"),
+            ],
+            path: "Sources/WurdaDictionaryIOS",
+            resources: [
+                .process("Resources"),
+            ]
         ),
         .executableTarget(
             name: "WordIndexGenerator",

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Wurda
 
 /// Root observable app state coordinating optional platform startup hooks and background pack loading.
 @MainActor
@@ -15,6 +16,13 @@ public final class AppState {
     public private(set) var phase: LoadPhase = .loading
     public private(set) var engine: EngineService?
     public private(set) var wordIndex: WordIndex?
+    public private(set) var wordIndexByID: [String: WordIndex.Entry] = [:]
+    public var catalog: Catalog? {
+        if case .ready(let metadata) = phase {
+            return metadata.catalog
+        }
+        return nil
+    }
     public var savedWords: [SavedWordRecord] = []
     public var drafts: [DraftRecord] = []
     public private(set) var savedWordsSyncState: SavedWordsSyncState = SavedWordsSyncState()
@@ -217,10 +225,15 @@ public final class AppState {
             let bundle = await service.startupBundle()
             engine = service
             wordIndex = bundle.wordIndex
+            wordIndexByID = Dictionary(
+                bundle.wordIndex.entries.map { ($0.id, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
             phase = .ready(bundle.metadata)
         case .failure(let error):
             engine = nil
             wordIndex = nil
+            wordIndexByID = [:]
             phase = .failed(error)
         }
     }

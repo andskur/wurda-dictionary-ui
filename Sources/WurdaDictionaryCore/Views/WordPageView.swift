@@ -888,8 +888,9 @@ public struct WordPageView: View {
         }
 
         do {
+            let lookupLanguage: String? = entryIDOrLemma.contains("/") ? nil : appState.config.languageCode
             let result = try await engine.entry(
-                EntryRequest(idOrLemma: entryIDOrLemma, language: appState.config.languageCode, withRunes: true)
+                EntryRequest(idOrLemma: entryIDOrLemma, language: lookupLanguage, withRunes: true)
             )
             switch result {
             case .found(let found):
