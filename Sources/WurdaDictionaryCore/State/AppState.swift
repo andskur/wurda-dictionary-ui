@@ -27,29 +27,43 @@ public final class AppState {
     private let syncStateURL: URL?
     private let bundle: Bundle
 
+    public convenience init(
+        config: AppConfig,
+        bundle: Bundle = .main,
+        onBeforeFirstLoad: (@MainActor () -> Void)? = nil
+    ) {
+        self.init(
+            config: config,
+            bundle: bundle,
+            onBeforeFirstLoad: onBeforeFirstLoad,
+            savedDataURL: SavedDataStore.defaultFileURL(fileName: config.savedDataFileName),
+            syncStateURL: SavedWordsSyncStore.defaultFileURL(fileName: config.syncStateFileName)
+        )
+    }
+
+    /// Designated initializer where passing `nil` for `savedDataURL` or `syncStateURL`
+    /// disables disk persistence (matching Proto-Germanic 2.1.0 for previews and tests).
     public init(
         config: AppConfig,
         bundle: Bundle = .main,
         onBeforeFirstLoad: (@MainActor () -> Void)? = nil,
-        savedDataURL: URL? = nil,
-        syncStateURL: URL? = nil
+        savedDataURL: URL?,
+        syncStateURL: URL?
     ) {
         self.config = config
         self.bundle = bundle
         self.onBeforeFirstLoad = onBeforeFirstLoad
-        let resolvedSavedURL = savedDataURL ?? SavedDataStore.defaultFileURL(fileName: config.savedDataFileName)
-        let resolvedSyncURL = syncStateURL ?? SavedWordsSyncStore.defaultFileURL(fileName: config.syncStateFileName)
-        self.savedDataURL = resolvedSavedURL
-        self.syncStateURL = resolvedSyncURL
+        self.savedDataURL = savedDataURL
+        self.syncStateURL = syncStateURL
 
-        let loaded = SavedDataStore.load(from: resolvedSavedURL)
+        let loaded = SavedDataStore.load(from: savedDataURL)
         self.savedWords = loaded.savedWords
         self.drafts = loaded.drafts
-        let loadedSync = SavedWordsSyncStore.load(from: resolvedSyncURL)
+        let loadedSync = SavedWordsSyncStore.load(from: syncStateURL)
         let reconciled = SavedWordsSyncEngine.reconcileLocal(savedWords: loaded.savedWords, syncState: loadedSync)
         self.savedWordsSyncState = reconciled
         if reconciled != loadedSync {
-            SavedWordsSyncStore.save(reconciled, to: resolvedSyncURL)
+            SavedWordsSyncStore.save(reconciled, to: syncStateURL)
         }
     }
 

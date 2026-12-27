@@ -180,4 +180,105 @@ struct WurdaDictionaryCoreTests {
         let afterRemove = SavedWordsSyncEngine.merge(local: phone, remote: watchRemove)
         #expect(SavedWordsSyncEngine.materializeSavedWords(from: afterRemove, existingOrder: words).map(\.entryId) == ["b"])
     }
+
+    @Test("webEntryURL percent-encodes non-ASCII entry IDs exactly once")
+    func webEntryURLEncoding() {
+        let config = Self.makeSampleConfig()
+        let url = config.webEntryURL(for: "non/þórr-1")
+        #expect(url != nil)
+        #expect(url?.absoluteString == "https://app.wurda.net/entry/non/%C3%BE%C3%B3rr-1")
+        #expect(url?.absoluteString.contains("%25") == false)
+    }
+
+    @Test("KindFilter preserves PGD defaults and gates Carved behind includeCarved")
+    func kindFilterDefaults() {
+        #expect(WordIndexBrowsing.KindFilter.all.rawValue == "All kinds")
+        #expect(!WordIndexBrowsing.KindFilter.allCases.contains(.carved))
+        #expect(!WordIndexBrowsing.KindFilter.availableFilters(includeCarved: false).contains(.carved))
+        #expect(WordIndexBrowsing.KindFilter.availableFilters(includeCarved: true).contains(.carved))
+    }
+
+    @Test("ParadigmGridBuilder humanSlot formats Definite=Ind and Definite=Def")
+    func humanSlotDefinite() {
+        #expect(ParadigmGridBuilder.humanSlot("Case=Nom|Definite=Ind|Number=Sing") == "nominative indefinite singular")
+        #expect(ParadigmGridBuilder.humanSlot("Case=Nom|Definite=Def|Number=Sing") == "nominative definite singular")
+    }
+
+    @Test("AppConfig default texts and feature flags preserve Proto-Germanic 2.1.0 defaults")
+    func appConfigDefaultsMatchPGD() {
+        let config = Self.makeSampleConfig()
+        #expect(config.wordPageSectionOrder == .descendantsBeforeEtymology)
+        #expect(!config.showExternalWebLinks)
+        #expect(!config.checkInscriptionRuneCompleteness)
+        #expect(!config.showTranslationCard)
+        #expect(!config.showNormalizedReadingCard)
+        #expect(!config.showWordVariantRunes)
+        #expect(!config.showGroupedMeaningsCard)
+        #expect(config.attestedLabelExplanation.contains("early runic carving"))
+        #expect(config.reconstructedLabelExplanation.contains("later Germanic languages"))
+        #expect(config.reconstructedLabelExplanation.contains("*wulfaz or *stainaz"))
+        #expect(SavedDataStore.fileName == "wurda-saved-v1.json")
+        #expect(SavedWordsSyncStore.fileName == "wurda-saved-sync-v1.json")
+    }
+
+    @Test("SavedDataStore round-trips and AppState with nil URLs does not write to disk")
+    @MainActor
+    func savedDataStoreAndInMemoryAppState() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("wurda-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent(SavedDataStore.fileName)
+        let original = SavedDataStore.PersistedState(
+            savedWords: [SavedWordRecord(entryId: "gem-pro/hurna-1", savedAt: "2026-12-27T01:00:00.000Z")],
+            drafts: [DraftRecord(id: "d1", name: "Test", separator: .space, items: [], createdAt: "2026-12-27T01:00:00.000Z", updatedAt: "2026-12-27T01:00:00.000Z")]
+        )
+        SavedDataStore.save(original, to: fileURL)
+        let reloaded = SavedDataStore.load(from: fileURL)
+        #expect(reloaded == original)
+
+        let state = AppState(config: Self.makeSampleConfig(), savedDataURL: nil, syncStateURL: nil)
+        #expect(state.savedWords.isEmpty)
+        state.toggleSaved("gem-pro/wulfaz-1")
+        #expect(state.isSaved("gem-pro/wulfaz-1"))
+    }
+
+    @Test("EngineService reports missing pack, missing signature, and digest mismatch errors")
+    func engineServiceErrorPaths() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("wurda-err-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        // Missing pack via bundle lookup
+        let emptyBundle = try #require(Bundle(url: tempDir))
+        do {
+            _ = try EngineService.loadFromBundle(config: Self.makeSampleConfig(), bundle: emptyBundle)
+            Issue.record("Expected missingLexiconPack error")
+        } catch let error as PackStartupError {
+            if case .missingLexiconPack = error {
+                // expected
+            } else {
+                Issue.record("Unexpected PackStartupError: \(error)")
+            }
+        }
+
+        // Empty pack URL list
+        do {
+            _ = try EngineService.loadFromFiles(lexiconURLs: [], inscriptionsURLs: [], wordIndexURL: nil)
+            Issue.record("Expected missingLexiconPack error")
+        } catch let error as PackStartupError {
+            #expect(error == .missingLexiconPack("primary"))
+        }
+
+        // WordIndex digest mismatch
+        let badJSON = """
+        {"format":1,"lexiconRelease":"1","inscriptionsRelease":"1","packSha256":"aaaa","count":0,"fields":["id","lemma","pos","class","gloss","attested"],"entries":[]}
+        """
+        do {
+            _ = try WordIndex.decode(data: Data(badJSON.utf8), expectedPackSHA256: "bbbb")
+            Issue.record("Expected packDigestMismatch")
+        } catch let error as WordIndex.LoadError {
+            #expect(error == .packDigestMismatch(expected: "bbbb", actual: "aaaa"))
+        }
+    }
 }

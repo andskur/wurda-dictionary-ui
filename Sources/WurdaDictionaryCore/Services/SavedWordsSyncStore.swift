@@ -46,10 +46,11 @@ public struct SavedWordsSyncState: Codable, Equatable, Sendable {
 }
 
 public enum SavedWordsSyncStore {
-    public static let defaultFileName = "wurda-saved-sync-v1.json"
+    public static let fileName = "wurda-saved-sync-v1.json"
+    public static let defaultFileName = fileName
 
     public static func defaultFileURL(
-        fileName: String = defaultFileName,
+        fileName: String = fileName,
         fileManager: FileManager = .default
     ) -> URL? {
         guard let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {

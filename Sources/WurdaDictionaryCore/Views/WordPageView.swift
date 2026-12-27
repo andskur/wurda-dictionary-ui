@@ -171,7 +171,7 @@ public struct WordPageView: View {
                     .wurdaSelectableText()
             }
 
-            if groupedSenses.count <= 1 {
+            if !appState.config.showGroupedMeaningsCard || groupedSenses.count <= 1 {
                 meaningsBlock(detail)
                     .padding(.top, 2)
             }
@@ -179,9 +179,9 @@ public struct WordPageView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
 
         HStack(alignment: .top, spacing: WurdaSpace.s4) {
-            // Left column: Multi-source Meanings (if any), Runes, Regional, and Forms
+            // Left column: Multi-source Meanings (when enabled), Runes, Regional, and Forms
             VStack(alignment: .leading, spacing: WurdaSpace.s4) {
-                if groupedSenses.count > 1 {
+                if appState.config.showGroupedMeaningsCard && groupedSenses.count > 1 {
                     groupedMeaningsCard(groupedSenses)
                 }
 
@@ -266,7 +266,7 @@ public struct WordPageView: View {
         }
 
         // 2. Meaning(s)
-        if groupedSenses.count > 1 {
+        if appState.config.showGroupedMeaningsCard && groupedSenses.count > 1 {
             groupedMeaningsCard(groupedSenses)
         } else {
             meaningsBlock(detail)
@@ -294,17 +294,27 @@ public struct WordPageView: View {
             regionalCards(regional)
         }
 
-        // 7. Etymology and source
-        etymologyCard(detail)
-
-        // 8. Descendants (2-level preview)
-        if let descendantsResult, !descendantsResult.nodes.isEmpty {
-            descendantsCard(
-                detail: detail,
-                lemmaText: lemmaText,
-                primaryGloss: primaryGloss,
-                descendantsResult: descendantsResult
-            )
+        // 7 & 8. Descendants and Etymology (order configured per app; PGmc default is Descendants first)
+        if appState.config.wordPageSectionOrder == .etymologyBeforeDescendants {
+            etymologyCard(detail)
+            if let descendantsResult, !descendantsResult.nodes.isEmpty {
+                descendantsCard(
+                    detail: detail,
+                    lemmaText: lemmaText,
+                    primaryGloss: primaryGloss,
+                    descendantsResult: descendantsResult
+                )
+            }
+        } else {
+            if let descendantsResult, !descendantsResult.nodes.isEmpty {
+                descendantsCard(
+                    detail: detail,
+                    lemmaText: lemmaText,
+                    primaryGloss: primaryGloss,
+                    descendantsResult: descendantsResult
+                )
+            }
+            etymologyCard(detail)
         }
     }
 
@@ -378,7 +388,9 @@ public struct WordPageView: View {
     private func runesBlock(_ runes: WriteResult) -> some View {
         let primaryVariantScriptId = runes.variants?.first(where: { $0.pairingId == runes.pairing.id })?.scriptId
         let primaryFontName = appState.config.customRunicFontName(forScriptId: primaryVariantScriptId)
-        let extraVariants = (runes.variants ?? []).filter { $0.pairingId != runes.pairing.id }
+        let extraVariants = appState.config.showWordVariantRunes
+            ? (runes.variants ?? []).filter { $0.pairingId != runes.pairing.id }
+            : []
 
         return VStack(alignment: .leading, spacing: WurdaSpace.s2) {
             VStack(alignment: .leading, spacing: 0) {
@@ -458,31 +470,38 @@ public struct WordPageView: View {
                 }
 
                 ForEach(Array(attestations.enumerated()), id: \.offset) { idx, att in
-                    let translit = att.transliteration ?? att.tokenRaw
-                    let display = InscriptionRuneCompleteness.displayLine(
-                        transliteration: translit,
-                        runes: att.runes,
-                        fallbackTransliteration: AppFormatting.cleanRundataText(translit)
-                    )
                     Button {
                         onOpenInscription(att.inscriptionId)
                     } label: {
                         VStack(alignment: .leading, spacing: WurdaSpace.s1) {
-                            if display.isRunes {
-                                Text(display.text)
+                            if appState.config.checkInscriptionRuneCompleteness {
+                                let translit = att.transliteration ?? att.tokenRaw
+                                let display = InscriptionRuneCompleteness.displayLine(
+                                    transliteration: translit,
+                                    runes: att.runes,
+                                    fallbackTransliteration: AppFormatting.cleanRundataText(translit)
+                                )
+                                if display.isRunes {
+                                    Text(display.text)
+                                        .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body)
+                                        .foregroundStyle(WurdaColor.textPrimary)
+                                        .lineLimit(2)
+                                } else if !display.text.isEmpty {
+                                    Text(display.text)
+                                        .font(WurdaTypography.lemmaForm)
+                                        .foregroundStyle(WurdaColor.textPrimary)
+                                        .lineLimit(2)
+                                    if let notice = display.notice {
+                                        Text(notice)
+                                            .font(WurdaTypography.small)
+                                            .foregroundStyle(WurdaColor.textMuted)
+                                    }
+                                }
+                            } else if let runes = att.runes, !runes.isEmpty {
+                                Text(runes)
                                     .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body)
                                     .foregroundStyle(WurdaColor.textPrimary)
                                     .lineLimit(2)
-                            } else if !display.text.isEmpty {
-                                Text(display.text)
-                                    .font(WurdaTypography.lemmaForm)
-                                    .foregroundStyle(WurdaColor.textPrimary)
-                                    .lineLimit(2)
-                                if let notice = display.notice {
-                                    Text(notice)
-                                        .font(WurdaTypography.small)
-                                        .foregroundStyle(WurdaColor.textMuted)
-                                }
                             }
                             let carvedLabel: String = {
                                 let form = AppFormatting.cleanAttestationForm(att)
@@ -715,10 +734,12 @@ public struct WordPageView: View {
 
     private func etymologyCard(_ detail: EntryDetail) -> some View {
         let localLanguages = Set([appState.config.languageCode] + appState.config.secondaryLanguageCodes)
-        let externalLinks = detail.etymology.links.filter { link in
-            guard let targetId = link.targetId, !targetId.isEmpty else { return false }
-            return !localLanguages.contains(link.lang)
-        }
+        let externalLinks = appState.config.showExternalWebLinks
+            ? detail.etymology.links.filter { link in
+                guard let targetId = link.targetId, !targetId.isEmpty else { return false }
+                return !localLanguages.contains(link.lang)
+            }
+            : []
 
         return SectionCard(title: "Etymology") {
             VStack(alignment: .leading, spacing: WurdaSpace.s3) {

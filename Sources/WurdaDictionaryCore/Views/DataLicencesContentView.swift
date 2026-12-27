@@ -91,7 +91,7 @@ public struct DataLicencesContentView: View {
                                 .foregroundStyle(accent.accent)
                                 .frame(minHeight: WurdaLayout.minTouchTarget, alignment: .leading)
                                 .wurdaPointerHover()
-                            Link("Rundata source", destination: config.inscriptionsSourceURL)
+                            Link(config.inscriptionsSourceLinkTitle, destination: config.inscriptionsSourceURL)
                                 .font(WurdaTypography.small.weight(.semibold))
                                 .foregroundStyle(accent.accent)
                                 .frame(minHeight: WurdaLayout.minTouchTarget, alignment: .leading)

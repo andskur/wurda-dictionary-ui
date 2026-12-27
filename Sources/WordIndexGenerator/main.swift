@@ -215,21 +215,43 @@ private func sha256Hex(_ data: Data) -> String {
 }
 
 let cli = parseArgs()
-let primaryLexiconData = try Data(contentsOf: cli.lexicons[0])
-let packSHA = sha256Hex(primaryLexiconData)
 
 let engine = try Wurda(lexicons: cli.lexicons, inscriptions: cli.inscriptions, verify: .signed)
 let info = try engine.info()
 
 let targetPackSummary: PackSummary?
+let indexedLexiconURL: URL
 if let lang = cli.primaryLanguage {
-    targetPackSummary = info.packs.first(where: { $0.languages.contains(lang) })
+    if let matchIdx = info.packs.firstIndex(where: { $0.languages.contains(lang) }) {
+        targetPackSummary = info.packs[matchIdx]
+        if matchIdx < cli.lexicons.count {
+            indexedLexiconURL = cli.lexicons[matchIdx]
+        } else {
+            // Fall back to probing individual pack metadata if pack ordering differs.
+            var foundURL: URL?
+            for url in cli.lexicons {
+                if let single = try? Wurda(lexicons: [url], inscriptions: [], verify: .signed),
+                   let singleInfo = try? single.info(),
+                   singleInfo.packs.contains(where: { $0.languages.contains(lang) }) {
+                    foundURL = url
+                    break
+                }
+            }
+            indexedLexiconURL = foundURL ?? cli.lexicons[0]
+        }
+    } else {
+        targetPackSummary = info.packs.first
+        indexedLexiconURL = cli.lexicons[0]
+    }
 } else {
     targetPackSummary = info.packs.first
+    indexedLexiconURL = cli.lexicons[0]
 }
+let indexedLexiconData = try Data(contentsOf: indexedLexiconURL)
+let packSHA = sha256Hex(indexedLexiconData)
 let expectedCount = targetPackSummary.map { Int($0.counts.entries) }
     ?? info.packs.reduce(0) { $0 + Int($1.counts.entries) }
-let effectiveLanguage = cli.primaryLanguage ?? targetPackSummary?.languages.first
+let effectiveLanguage = cli.primaryLanguage
 let lexiconRelease = targetPackSummary?.dataVersion
 let inscriptionsRelease = info.inscriptionsPacks?.first?.dataVersion ?? info.inscriptionsPack?.dataVersion
 
@@ -293,8 +315,8 @@ let activeLetterRank = Dictionary(uniqueKeysWithValues: activeLetterOrder.enumer
 let sorted = entriesById.values.sorted { a, b in
     let la = indexLetter(for: a.lemma, mode: cli.alphabetMode)
     let lb = indexLetter(for: b.lemma, mode: cli.alphabetMode)
-    let ra = activeLetterRank[la] ?? (activeLetterOrder.count + 1)
-    let rb = activeLetterRank[lb] ?? (activeLetterOrder.count + 1)
+    let ra = activeLetterRank[la] ?? (activeLetterOrder.count - 1)
+    let rb = activeLetterRank[lb] ?? (activeLetterOrder.count - 1)
     if ra != rb { return ra < rb }
     if la != lb { return la < lb }
     let ka = sortKey(for: a.lemma, mode: cli.alphabetMode)

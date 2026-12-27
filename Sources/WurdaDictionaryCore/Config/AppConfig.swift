@@ -94,6 +94,14 @@ public struct MacSidebarGroupConfig: Identifiable, Sendable, Equatable {
     }
 }
 
+/// Controls section order on compact (iPhone) word pages.
+public enum WordPageSectionOrder: Sendable, Equatable {
+    /// Descendants before Etymology (Proto-Germanic 2.1.0 layout).
+    case descendantsBeforeEtymology
+    /// Etymology before Descendants.
+    case etymologyBeforeDescendants
+}
+
 /// Controls how word list rows display attestation / carving pills.
 public enum WordRowBadgeMode: Sendable, Equatable {
     /// Show "attested" or "reconstructed" badge on every row.
@@ -293,6 +301,16 @@ public struct AppConfig: Sendable, Equatable {
     public let silOFLLicenseURL: URL
     public let appSourceURL: URL
 
+    // Feature toggles (default to Proto-Germanic 2.1.0 behaviour)
+    public let wordPageSectionOrder: WordPageSectionOrder
+    public let showExternalWebLinks: Bool
+    public let checkInscriptionRuneCompleteness: Bool
+    public let showTranslationCard: Bool
+    public let showNormalizedReadingCard: Bool
+    public let showWordVariantRunes: Bool
+    public let showGroupedMeaningsCard: Bool
+    public let inscriptionsSourceLinkTitle: String
+
     // Configurable interface text
     public let wordSearchPlaceholder: String
     public let inscriptionsSearchPlaceholder: String
@@ -358,6 +376,14 @@ public struct AppConfig: Sendable, Equatable {
         inscriptionsSourceURL: URL = URL(string: "https://www.nordiska.uu.se/forskn/samnord.htm")!,
         silOFLLicenseURL: URL = URL(string: "https://scripts.sil.org/OFL")!,
         appSourceURL: URL,
+        wordPageSectionOrder: WordPageSectionOrder = .descendantsBeforeEtymology,
+        showExternalWebLinks: Bool = false,
+        checkInscriptionRuneCompleteness: Bool = false,
+        showTranslationCard: Bool = false,
+        showNormalizedReadingCard: Bool = false,
+        showWordVariantRunes: Bool = false,
+        showGroupedMeaningsCard: Bool = false,
+        inscriptionsSourceLinkTitle: String = "Rundata source",
         wordSearchPlaceholder: String = "English, a word or one of its forms",
         inscriptionsSearchPlaceholder: String = "Place, number or words",
         runesWriteHintText: String? = nil,
@@ -417,22 +443,30 @@ public struct AppConfig: Sendable, Equatable {
         self.inscriptionsSourceURL = inscriptionsSourceURL
         self.silOFLLicenseURL = silOFLLicenseURL
         self.appSourceURL = appSourceURL
+        self.wordPageSectionOrder = wordPageSectionOrder
+        self.showExternalWebLinks = showExternalWebLinks
+        self.checkInscriptionRuneCompleteness = checkInscriptionRuneCompleteness
+        self.showTranslationCard = showTranslationCard
+        self.showNormalizedReadingCard = showNormalizedReadingCard
+        self.showWordVariantRunes = showWordVariantRunes
+        self.showGroupedMeaningsCard = showGroupedMeaningsCard
+        self.inscriptionsSourceLinkTitle = inscriptionsSourceLinkTitle
         self.wordSearchPlaceholder = wordSearchPlaceholder
         self.inscriptionsSearchPlaceholder = inscriptionsSearchPlaceholder
         self.runesWriteHintText = runesWriteHintText ?? "Type a \(languageName) word or name. English is not turned into runes."
         self.savedWordsPrivacyNotePhone = savedWordsPrivacyNotePhone
         self.savedWordsPrivacyNoteOther = savedWordsPrivacyNoteOther
-        self.attestedLabelExplanation = attestedLabelExplanation ?? "The word is matched to a real runic carving in the bundled inscriptions pack. Only headword runes that match a carving of the whole word are marked attested."
-        self.reconstructedLabelExplanation = reconstructedLabelExplanation ?? "The word or form is reconstructed from related Germanic languages using comparative linguistics. A leading asterisk (*) marks a reconstructed form."
+        self.attestedLabelExplanation = attestedLabelExplanation ?? "The word is matched to a real early runic carving in the bundled inscriptions pack. Only headword runes that match a carving of the whole word are marked attested."
+        self.reconstructedLabelExplanation = reconstructedLabelExplanation ?? "The word or form is reconstructed from later Germanic languages using comparative linguistics. A leading asterisk (*) marks a reconstructed form, such as *wulfaz or *stainaz."
         self.generatedFormsExplanation = generatedFormsExplanation
         self.showNameBuilderLabelsGuide = showNameBuilderLabelsGuide ?? showNameBuilder
     }
 
     /// Returns the URL for an entry page on the companion web app.
+    /// `URLComponents.path` performs percent-encoding once, so raw entry IDs are passed directly.
     public func webEntryURL(for entryID: String) -> URL? {
         var components = URLComponents(url: externalWebBaseURL, resolvingAgainstBaseURL: false)
-        let encoded = entryID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? entryID
-        components?.path = "/entry/\(encoded)"
+        components?.path = "/entry/\(entryID)"
         return components?.url
     }
 

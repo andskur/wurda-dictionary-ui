@@ -95,13 +95,12 @@ public struct InscriptionPageView: View {
             .wurdaSelectableText()
 
         let cleanTranslit = AppFormatting.cleanRundataText(ins.transliteration)
-        let display = InscriptionRuneCompleteness.displayLine(
-            transliteration: ins.transliteration,
-            runes: ins.runes,
-            fallbackTransliteration: cleanTranslit
-        )
-
-        VStack(alignment: .leading, spacing: WurdaSpace.s2) {
+        if appState.config.checkInscriptionRuneCompleteness {
+            let display = InscriptionRuneCompleteness.displayLine(
+                transliteration: ins.transliteration,
+                runes: ins.runes,
+                fallbackTransliteration: cleanTranslit
+            )
             if display.isRunes {
                 RunePanel(
                     runes: display.text,
@@ -131,10 +130,25 @@ public struct InscriptionPageView: View {
                         .fill(WurdaColor.runePanelBg)
                 )
             }
+        } else {
+            RunePanel(
+                runes: ins.runes ?? cleanTranslit,
+                transliteration: cleanTranslit,
+                scriptName: "",
+                status: .attested
+            )
         }
 
         if let english = ins.readings.first(where: { $0.kind == "english" }) {
-            SectionCard(title: "Translation") {
+            if appState.config.showTranslationCard {
+                SectionCard(title: "Translation") {
+                    Text(english.text)
+                        .font(WurdaTypography.body)
+                        .foregroundStyle(WurdaColor.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .wurdaSelectableText()
+                }
+            } else {
                 Text(english.text)
                     .font(WurdaTypography.body)
                     .foregroundStyle(WurdaColor.textPrimary)
@@ -143,8 +157,9 @@ public struct InscriptionPageView: View {
             }
         }
 
-        if let normalized = ins.readings.first(where: { $0.kind == "fvn" }) ?? ins.readings.first(where: { $0.kind == "fornspr" }) {
-            SectionCard(title: appState.config.languageName) {
+        if appState.config.showNormalizedReadingCard,
+           let normalized = ins.readings.first(where: { $0.kind == "fvn" }) ?? ins.readings.first(where: { $0.kind == "fornspr" }) {
+            SectionCard(title: AppFormatting.formatReadingLabel(normalized.kind)) {
                 Text(normalized.text)
                     .font(WurdaTypography.lemmaForm)
                     .foregroundStyle(WurdaColor.textPrimary)
@@ -212,11 +227,16 @@ public struct InscriptionPageView: View {
                 }
                 return place
             } ?? loaded.object.objectTypeEn ?? loaded.signum
-            let completeRunes = InscriptionRuneCompleteness.isComplete(
-                transliteration: loaded.transliteration,
-                runes: loaded.runes
-            ) ? loaded.runes : nil
-            onLoadedInscription?(displayTitle, completeRunes)
+            let exposedRunes: String? = {
+                if appState.config.checkInscriptionRuneCompleteness {
+                    return InscriptionRuneCompleteness.isComplete(
+                        transliteration: loaded.transliteration,
+                        runes: loaded.runes
+                    ) ? loaded.runes : nil
+                }
+                return loaded.runes
+            }()
+            onLoadedInscription?(displayTitle, exposedRunes)
             if let index = appState.wordIndex {
                 var map: [String: String] = [:]
                 for entry in index.entries {

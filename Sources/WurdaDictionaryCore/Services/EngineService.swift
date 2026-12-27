@@ -111,6 +111,7 @@ public actor EngineService {
     ) throws -> EngineService {
         let dir = subdirectory ?? config.packsSubdirectory
         var lexiconURLs: [URL] = []
+        var seenLexiconPaths = Set<String>()
         for prefix in config.lexiconPackPrefixes {
             guard let url = bundle.url(
                 forResource: nil,
@@ -120,6 +121,10 @@ public actor EngineService {
             ) else {
                 throw PackStartupError.missingLexiconPack(prefix)
             }
+            let standardized = url.standardizedFileURL.path
+            guard seenLexiconPaths.insert(standardized).inserted else {
+                throw PackStartupError.packOpenFailed("Overlapping lexicon pack prefix matched \(url.lastPathComponent) more than once.")
+            }
             let sigURL = url.appendingPathExtension("minisig")
             guard FileManager.default.fileExists(atPath: sigURL.path) else {
                 throw PackStartupError.missingLexiconSignature(url.lastPathComponent)
@@ -128,6 +133,7 @@ public actor EngineService {
         }
 
         var inscriptionsURLs: [URL] = []
+        var seenInscriptionsPaths = Set<String>()
         for prefix in config.inscriptionsPackPrefixes {
             guard let url = bundle.url(
                 forResource: nil,
@@ -136,6 +142,10 @@ public actor EngineService {
                 prefix: prefix
             ) else {
                 throw PackStartupError.missingInscriptionsPack(prefix)
+            }
+            let standardized = url.standardizedFileURL.path
+            guard seenInscriptionsPaths.insert(standardized).inserted else {
+                throw PackStartupError.packOpenFailed("Overlapping inscriptions pack prefix matched \(url.lastPathComponent) more than once.")
             }
             let sigURL = url.appendingPathExtension("minisig")
             guard FileManager.default.fileExists(atPath: sigURL.path) else {
@@ -217,7 +227,7 @@ public actor EngineService {
         }
 
         let info = try mapPackError { try engine.info() }
-        let loadedCatalog = try? engine.catalog()
+        let loadedCatalog = try mapPackError { try engine.catalog() }
 
         let lexiconVersions = info.packs.map(\.dataVersion)
         let lexiconVersion = lexiconVersions.first ?? "unknown"

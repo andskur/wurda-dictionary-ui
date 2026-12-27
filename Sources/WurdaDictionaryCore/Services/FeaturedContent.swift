@@ -36,7 +36,7 @@ public enum FeaturedContent {
             return pool
 
         case .fixedList(let items):
-            let byID = Dictionary(uniqueKeysWithValues: index.entries.map { ($0.id, $0) })
+            let byID = Dictionary(index.entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             return items.compactMap { byID[$0.entryId] }
         }
     }

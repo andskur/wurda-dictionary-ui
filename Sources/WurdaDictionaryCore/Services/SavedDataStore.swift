@@ -238,7 +238,8 @@ public enum ImportOutcome: Equatable, Sendable {
 }
 
 public enum SavedDataStore {
-    public static let defaultFileName = "wurda-saved-v1.json"
+    public static let fileName = "wurda-saved-v1.json"
+    public static let defaultFileName = fileName
 
     public static func isoNow() -> String {
         let formatter = ISO8601DateFormatter()
@@ -247,7 +248,7 @@ public enum SavedDataStore {
     }
 
     public static func defaultFileURL(
-        fileName: String = defaultFileName,
+        fileName: String = fileName,
         fileManager: FileManager = .default
     ) -> URL? {
         guard let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {

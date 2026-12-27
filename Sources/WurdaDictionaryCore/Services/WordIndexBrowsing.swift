@@ -17,7 +17,7 @@ public enum WordIndexBrowsing {
     }
 
     public enum KindFilter: String, CaseIterable, Identifiable, Sendable {
-        case all = "All"
+        case all = "All kinds"
         case noun = "Nouns"
         case verb = "Verbs"
         case adj = "Adjectives"
@@ -32,11 +32,16 @@ public enum WordIndexBrowsing {
 
         public var id: String { rawValue }
 
+        /// Default filter list matching Proto-Germanic 2.1.0 (excludes `carved`).
+        public static let allCases: [KindFilter] = [
+            .all, .noun, .verb, .adj, .pron, .adv, .prep, .conj, .num, .propn, .other,
+        ]
+
         public static func availableFilters(includeCarved: Bool) -> [KindFilter] {
             if includeCarved {
-                return allCases
+                return [.all, .noun, .verb, .adj, .carved, .pron, .adv, .prep, .conj, .num, .propn, .other]
             }
-            return allCases.filter { $0 != .carved }
+            return allCases
         }
 
         public func matches(pos: String, carved: Bool = false) -> Bool {
@@ -69,7 +74,7 @@ public enum WordIndexBrowsing {
 
     public static func indexLetter(
         for lemma: String,
-        alphabet: AlphabetConfig = .protoGermanic
+        alphabet: AlphabetConfig
     ) -> String {
         var cleaned = lemma.trimmingCharacters(in: .whitespacesAndNewlines)
         while cleaned.hasPrefix("*") { cleaned.removeFirst() }
@@ -101,7 +106,7 @@ public enum WordIndexBrowsing {
 
     public static func displayLetter(
         _ letter: String,
-        alphabet: AlphabetConfig = .protoGermanic
+        alphabet: AlphabetConfig
     ) -> String {
         if let override = alphabet.displayOverrides[letter] {
             return override
@@ -112,7 +117,7 @@ public enum WordIndexBrowsing {
     public static func sections(
         from entries: [WordIndex.Entry],
         filter: KindFilter,
-        alphabet: AlphabetConfig = .protoGermanic
+        alphabet: AlphabetConfig
     ) -> [LetterSection] {
         let rankMap = Dictionary(
             uniqueKeysWithValues: alphabet.letterOrder.enumerated().map { ($1, $0) }
