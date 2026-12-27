@@ -165,6 +165,7 @@ struct InscriptionPhotosUITests {
         if case .linkOnly(let link) = InscriptionPhotoResolver.resolve(inscriptionID: "og-136", in: collection) {
             #expect(link.label == "Swedish National Heritage Board")
             #expect(link.url.absoluteString == "https://pub.raa.se/dokumentation/84b1b47e")
+            #expect(link.reason == .noOpenPhoto)
         } else {
             Issue.record("Expected linkOnly for og-136")
         }
@@ -173,6 +174,7 @@ struct InscriptionPhotosUITests {
         if case .linkOnly(let link) = InscriptionPhotoResolver.resolve(inscriptionID: "u-933", in: collection) {
             #expect(link.label == "Wikimedia Commons")
             #expect(link.url.absoluteString == "https://commons.wikimedia.org/wiki/File:U933.jpg")
+            #expect(link.reason == .notBundled)
         } else {
             Issue.record("Expected linkOnly with sourceURL for remote-only u-933")
         }
@@ -268,6 +270,34 @@ struct InscriptionPhotosUITests {
         )
         #expect(alsoA11y.contains("3 of 3"))
         #expect(alsoA11y.contains("N KJ73"))
+    }
+
+    @Test("Link notice wording distinguishes no-open-photo from not-bundled Wikimedia photo")
+    func linkNoticeWording() throws {
+        let folder = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let collection = try makeFixtureCollection(in: folder)
+
+        guard case .linkOnly(let og136) = InscriptionPhotoResolver.resolve(inscriptionID: "og-136", in: collection) else {
+            Issue.record("Expected linkOnly for og-136")
+            return
+        }
+        let og136Notice = InscriptionPhotoCaptionBuilder.linkNotice(for: og136)
+        #expect(
+            String(og136Notice.characters)
+                == "We have no openly licensed photo of this find. See its pictures at Swedish National Heritage Board"
+        )
+        #expect(og136Notice.runs.compactMap(\.link) == [URL(string: "https://pub.raa.se/dokumentation/84b1b47e")!])
+
+        guard case .linkOnly(let u933) = InscriptionPhotoResolver.resolve(inscriptionID: "u-933", in: collection) else {
+            Issue.record("Expected linkOnly for u-933")
+            return
+        }
+        let u933Notice = InscriptionPhotoCaptionBuilder.linkNotice(for: u933)
+        let u933Text = String(u933Notice.characters)
+        #expect(u933Text == "The photo of this find is not in the app. See its pictures at Wikimedia Commons")
+        #expect(!u933Text.contains("We have no openly licensed photo of this find"))
+        #expect(u933Notice.runs.compactMap(\.link) == [URL(string: "https://commons.wikimedia.org/wiki/File:U933.jpg")!])
     }
 
     #if !os(watchOS)
