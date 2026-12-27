@@ -95,12 +95,7 @@ public struct InscriptionPhotoCardView: View {
     }
 
     private func linkOnlyText(_ link: ResolvedPhotoLink) -> Text {
-        var text = AttributedString("We have no openly licensed photo of this find. ")
-        var linkText = AttributedString("See its pictures at \(link.label)")
-        linkText.link = link.url
-        linkText.underlineStyle = .single
-        text.append(linkText)
-        return Text(text)
+        Text(InscriptionPhotoCaptionBuilder.linkNotice(for: link))
     }
 
     @ViewBuilder

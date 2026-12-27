@@ -18,14 +18,23 @@ public struct ResolvedInscriptionPhoto: Equatable, Sendable, Identifiable {
     }
 }
 
-/// External link to pictures of an inscription that has no openly licensed local photo.
+/// External link to pictures of an inscription that has no local photo in the app.
 public struct ResolvedPhotoLink: Equatable, Sendable {
+    public enum Reason: Equatable, Sendable {
+        /// No openly licensed photo is available; only an external reference link exists.
+        case noOpenPhoto
+        /// An openly licensed photo exists at the source but is not bundled in the app.
+        case notBundled
+    }
+
     public let label: String
     public let url: URL
+    public let reason: Reason
 
-    public init(label: String, url: URL) {
+    public init(label: String, url: URL, reason: Reason = .noOpenPhoto) {
         self.label = label
         self.url = url
+        self.reason = reason
     }
 }
 
@@ -86,12 +95,12 @@ public enum InscriptionPhotoResolver {
             return .photos(localPhotos)
         }
 
-        if let link = collection.link(for: inscriptionID), isSafeHTTPS(link.url) {
-            return .linkOnly(ResolvedPhotoLink(label: link.label, url: link.url))
+        if let remoteOnly = rawPhotos.first(where: { $0.file == nil }), isSafeHTTPS(remoteOnly.sourceURL) {
+            return .linkOnly(ResolvedPhotoLink(label: remoteOnly.sourceName, url: remoteOnly.sourceURL, reason: .notBundled))
         }
 
-        if let remoteOnly = rawPhotos.first(where: { $0.file == nil }), isSafeHTTPS(remoteOnly.sourceURL) {
-            return .linkOnly(ResolvedPhotoLink(label: remoteOnly.sourceName, url: remoteOnly.sourceURL))
+        if let link = collection.link(for: inscriptionID), isSafeHTTPS(link.url) {
+            return .linkOnly(ResolvedPhotoLink(label: link.label, url: link.url, reason: .noOpenPhoto))
         }
 
         return .none
@@ -100,6 +109,22 @@ public enum InscriptionPhotoResolver {
 
 /// Builds attributed captions and VoiceOver labels using `InscriptionPhoto.credit`.
 public enum InscriptionPhotoCaptionBuilder {
+    public static func linkNotice(for link: ResolvedPhotoLink) -> AttributedString {
+        let lead: String
+        switch link.reason {
+        case .noOpenPhoto:
+            lead = "We have no openly licensed photo of this find. "
+        case .notBundled:
+            lead = "The photo of this find is not in the app. "
+        }
+        var text = AttributedString(lead)
+        var linkText = AttributedString("See its pictures at \(link.label)")
+        linkText.link = link.url
+        linkText.underlineStyle = .single
+        text.append(linkText)
+        return text
+    }
+
     public static func caption(for photo: InscriptionPhoto) -> AttributedString {
         var result = AttributedString()
 
