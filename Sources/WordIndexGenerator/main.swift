@@ -25,7 +25,7 @@ private let pgmcLetterOrder: [String] =
 private let dataDrivenLetterOrder: [String] = [
     "a", "á", "b", "c", "d", "ð", "e", "é", "f", "g", "h", "i", "í", "j", "k",
     "l", "m", "n", "o", "ó", "p", "q", "r", "s", "t", "u", "ú", "v", "w", "x",
-    "y", "ý", "z", "þ", "æ", "ø", "ǫ", "-",
+    "y", "ý", "z", "þ", "æ", "ø", "ǫ", "ǫ\u{0301}", "-",
 ]
 // Kept identical to AlphabetConfig.oldNorse.foldMap so generator sort order and
 // WordIndexBrowsing.indexLetter(for:alphabet:) always agree.

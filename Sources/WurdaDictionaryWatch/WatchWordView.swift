@@ -57,7 +57,7 @@ struct WatchWordView: View {
     @ViewBuilder
     private func wordContent(_ detail: EntryDetail, accentColor: Color) -> some View {
         let lemmaText = AppFormatting.displayLemma(detail.lemma, label: detail.label)
-        let primaryGloss = detail.senses.first?.glosses.map(\.text).joined(separator: "; ") ?? ""
+        let primaryGloss = AppFormatting.primarySenseGlossText(from: detail.senses)
         let status = AppFormatting.attestationStatus(for: detail.label)
 
         VStack(alignment: .leading, spacing: 3) {
