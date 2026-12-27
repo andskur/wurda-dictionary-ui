@@ -10,6 +10,195 @@ import UIKit
 import AppKit
 #endif
 
+// MARK: - Pure Gesture Decision Engine
+
+/// Locked axis of a single-finger drag in the full-screen photo viewer.
+public enum PhotoViewerDragAxis: Equatable, Sendable {
+    case undecided
+    case horizontal
+    case verticalDown
+    case panZoomed
+}
+
+/// Action chosen when a photo viewer drag or trackpad swipe ends.
+public enum PhotoViewerGestureOutcome: Equatable, Sendable {
+    case moveZoomed
+    case nextPhoto
+    case previousPhoto
+    case closeViewer
+    case springBack
+}
+
+/// Snapshot of gesture state passed to ``PhotoViewerGestureDecider``.
+public struct PhotoViewerGestureMetrics: Equatable, Sendable {
+    public let translation: CGSize
+    public let velocity: CGSize
+    public let containerSize: CGSize
+    public let zoomScale: CGFloat
+    public let currentIndex: Int
+    public let photoCount: Int
+    public let lockedAxis: PhotoViewerDragAxis
+
+    public init(
+        translation: CGSize,
+        velocity: CGSize,
+        containerSize: CGSize,
+        zoomScale: CGFloat,
+        currentIndex: Int,
+        photoCount: Int,
+        lockedAxis: PhotoViewerDragAxis
+    ) {
+        self.translation = translation
+        self.velocity = velocity
+        self.containerSize = containerSize
+        self.zoomScale = zoomScale
+        self.currentIndex = currentIndex
+        self.photoCount = photoCount
+        self.lockedAxis = lockedAxis
+    }
+}
+
+/// Pure rules that resolve paging, dismiss, and zoomed panning without gesture fighting.
+public enum PhotoViewerGestureDecider {
+    public static let zoomedThreshold: CGFloat = 1.02
+
+    public static func isZoomed(_ zoomScale: CGFloat) -> Bool {
+        zoomScale > zoomedThreshold
+    }
+
+    public static func lockAxis(
+        translation: CGSize,
+        zoomScale: CGFloat,
+        photoCount: Int,
+        currentAxis: PhotoViewerDragAxis
+    ) -> PhotoViewerDragAxis {
+        _ = photoCount
+        if isZoomed(zoomScale) {
+            return .panZoomed
+        }
+        if currentAxis != .undecided {
+            return currentAxis
+        }
+        if hypot(translation.width, translation.height) < 8 {
+            return .undecided
+        }
+        if translation.height > 0 && abs(translation.height) >= abs(translation.width) * 1.15 {
+            return .verticalDown
+        }
+        if abs(translation.width) > abs(translation.height) {
+            return .horizontal
+        }
+        return .undecided
+    }
+
+    public static func horizontalDisplayOffset(
+        translationX: CGFloat,
+        containerWidth: CGFloat,
+        currentIndex: Int,
+        photoCount: Int
+    ) -> CGFloat {
+        let isOutOfBounds = photoCount <= 1
+            || (currentIndex <= 0 && translationX > 0)
+            || (currentIndex >= photoCount - 1 && translationX < 0)
+        if !isOutOfBounds {
+            return translationX
+        }
+        let limit = max(containerWidth * 0.25, 60)
+        let sign: CGFloat = translationX < 0 ? -1 : 1
+        let mag = abs(translationX)
+        return sign * (limit * mag) / (mag + limit * 1.8)
+    }
+
+    public static func dismissBackdropOpacity(
+        translationY: CGFloat,
+        containerHeight: CGFloat
+    ) -> Double {
+        let dragY = max(0, translationY)
+        let denom = max(containerHeight * 0.45, 220)
+        return max(0.0, min(1.0, 1.0 - Double(dragY / denom)))
+    }
+
+    public static func dismissPhotoScale(
+        translationY: CGFloat,
+        containerHeight: CGFloat
+    ) -> CGFloat {
+        let dragY = max(0, translationY)
+        let denom = max(containerHeight * 3.5, 1200)
+        return max(0.88, 1.0 - dragY / denom)
+    }
+
+    public static func decideOutcome(_ metrics: PhotoViewerGestureMetrics) -> PhotoViewerGestureOutcome {
+        if isZoomed(metrics.zoomScale) || metrics.lockedAxis == .panZoomed {
+            return .moveZoomed
+        }
+
+        switch metrics.lockedAxis {
+        case .verticalDown:
+            guard metrics.translation.height > 0 else { return .springBack }
+            let distanceThreshold = max(100, metrics.containerSize.height * 0.16)
+            if (metrics.translation.height >= distanceThreshold && metrics.velocity.height >= -200)
+                || (metrics.velocity.height >= 700 && metrics.translation.height >= 36)
+            {
+                return .closeViewer
+            }
+            return .springBack
+
+        case .horizontal:
+            guard metrics.photoCount > 1 else { return .springBack }
+            let distanceThreshold = max(60, metrics.containerSize.width * 0.22)
+            if metrics.translation.width < 0 {
+                guard metrics.currentIndex < metrics.photoCount - 1 else { return .springBack }
+                if (-metrics.translation.width >= distanceThreshold && metrics.velocity.width <= 200)
+                    || (metrics.velocity.width <= -500 && -metrics.translation.width >= 24)
+                {
+                    return .nextPhoto
+                }
+                return .springBack
+            }
+            if metrics.translation.width > 0 {
+                guard metrics.currentIndex > 0 else { return .springBack }
+                if (metrics.translation.width >= distanceThreshold && metrics.velocity.width >= -200)
+                    || (metrics.velocity.width >= 500 && metrics.translation.width >= 24)
+                {
+                    return .previousPhoto
+                }
+                return .springBack
+            }
+            return .springBack
+
+        case .undecided, .panZoomed:
+            return .springBack
+        }
+    }
+
+    public static func decideMacTrackpadSwipe(
+        accumulatedDeltaX: CGFloat,
+        accumulatedDeltaY: CGFloat,
+        zoomScale: CGFloat,
+        currentIndex: Int,
+        photoCount: Int
+    ) -> PhotoViewerGestureOutcome {
+        if isZoomed(zoomScale) {
+            return .moveZoomed
+        }
+        guard photoCount > 1 else {
+            return .springBack
+        }
+        if abs(accumulatedDeltaX) <= abs(accumulatedDeltaY) * 1.1 {
+            return .springBack
+        }
+        if accumulatedDeltaX <= -60 {
+            return currentIndex < photoCount - 1 ? .nextPhoto : .springBack
+        }
+        if accumulatedDeltaX >= 60 {
+            return currentIndex > 0 ? .previousPhoto : .springBack
+        }
+        return .springBack
+    }
+}
+
+// MARK: - Inline Card & Carousel
+
 /// Card displaying bundled openly licensed inscription photos (single or carousel)
 /// or an external link-only notice when no free photo is bundled.
 public struct InscriptionPhotoCardView: View {
@@ -79,6 +268,7 @@ public struct InscriptionPhotoCardView: View {
                     photos: items,
                     selectedIndex: $selectedIndex
                 )
+                .presentationBackground(.clear)
             }
             #else
             .sheet(isPresented: $viewerPresented) {
@@ -170,6 +360,7 @@ public struct InscriptionPhotoCardView: View {
                         )
                     )
                     .accessibilityHint("Opens a larger view")
+                    .accessibilityIdentifier(idx == activeIndex ? "inscription-photo-button" : "inscription-photo-button-\(idx)")
                     .tag(idx)
                 }
             }
@@ -196,6 +387,7 @@ public struct InscriptionPhotoCardView: View {
                 )
             )
             .accessibilityHint("Opens a larger view")
+            .accessibilityIdentifier("inscription-photo-button")
             .gesture(
                 DragGesture(minimumDistance: 24)
                     .onEnded { value in
@@ -343,7 +535,10 @@ struct InscriptionAsyncImage: View {
     }
 }
 
-/// Full-size photo viewer with pinch-to-zoom on iOS/iPadOS and zoom/arrow controls on macOS.
+// MARK: - Full-Screen Photo Viewer
+
+/// Full-size photo viewer with interactive swipe paging, swipe-down dismiss, pinch-to-zoom,
+/// and macOS two-finger trackpad swipe controls.
 public struct InscriptionPhotoViewer: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.wurdaAccent) private var accent
@@ -352,6 +547,8 @@ public struct InscriptionPhotoViewer: View {
     let signum: String
     let photos: [ResolvedInscriptionPhoto]
     @Binding var selectedIndex: Int
+
+    @State private var backdropOpacity: Double = 1.0
 
     #if os(macOS)
     @State private var zoomScale: CGFloat = 1.0
@@ -386,6 +583,7 @@ public struct InscriptionPhotoViewer: View {
                         .font(WurdaTypography.small)
                         .foregroundStyle(WurdaColor.runePanelMeta)
                         .accessibilityLabel("Photo \(safeIndex + 1) of \(photos.count)")
+                        .accessibilityIdentifier("inscription-photo-viewer-count")
                 }
 
                 Spacer()
@@ -442,20 +640,28 @@ public struct InscriptionPhotoViewer: View {
             }
             .padding(.horizontal, WurdaSpace.s4)
             .padding(.vertical, WurdaSpace.s2)
+            .opacity(backdropOpacity)
 
             // Main zoomable image area
             ZStack {
                 #if os(iOS)
                 ZoomablePhotoRepresentable(
-                    fileURL: activePhoto.fileURL,
-                    accessibilityText: InscriptionPhotoCaptionBuilder.accessibilityLabel(
-                        signum: signum,
-                        photo: activePhoto.photo,
-                        index: safeIndex,
-                        total: photos.count
-                    )
+                    signum: signum,
+                    photos: photos,
+                    selectedIndex: $selectedIndex,
+                    reduceMotion: reduceMotion,
+                    onBackdropOpacityChange: { opacity in
+                        backdropOpacity = opacity
+                    },
+                    onDismiss: {
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            dismiss()
+                        }
+                    }
                 )
-                .id(activePhoto.id)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 #else
                 GeometryReader { proxy in
                     let effectiveZoom = min(4.0, max(1.0, zoomScale * activeMagnification))
@@ -467,6 +673,8 @@ public struct InscriptionPhotoViewer: View {
                             maxPixelSize: 2048,
                             contentMode: .fit
                         )
+                        .id(activePhoto.id)
+                        .transition(.opacity)
                         .frame(width: baseW * effectiveZoom, height: baseH * effectiveZoom)
                         .padding(16)
                     }
@@ -479,6 +687,16 @@ public struct InscriptionPhotoViewer: View {
                                 zoomScale = min(4.0, max(1.0, zoomScale * value.magnification))
                             }
                     )
+                    .background(
+                        MacTrackpadSwipeMonitor(
+                            isZoomed: PhotoViewerGestureDecider.isZoomed(effectiveZoom),
+                            currentIndex: safeIndex,
+                            photoCount: photos.count,
+                            onStep: { delta in
+                                step(by: delta, wrap: false)
+                            }
+                        )
+                    )
                     .onChange(of: selectedIndex) { _, _ in
                         zoomScale = 1.0
                     }
@@ -488,7 +706,7 @@ public struct InscriptionPhotoViewer: View {
                 if photos.count > 1 {
                     HStack {
                         Button {
-                            step(by: -1)
+                            step(by: -1, wrap: true)
                         } label: {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 18, weight: .semibold))
@@ -499,11 +717,12 @@ public struct InscriptionPhotoViewer: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Previous photo")
+                        .accessibilityIdentifier("inscription-photo-viewer-prev")
 
                         Spacer()
 
                         Button {
-                            step(by: 1)
+                            step(by: 1, wrap: true)
                         } label: {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 18, weight: .semibold))
@@ -514,11 +733,14 @@ public struct InscriptionPhotoViewer: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Next photo")
+                        .accessibilityIdentifier("inscription-photo-viewer-next")
                     }
                     .padding(.horizontal, WurdaSpace.s3)
+                    .opacity(backdropOpacity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .zIndex(1)
 
             // Caption bar
             VStack(alignment: .leading, spacing: WurdaSpace.s1) {
@@ -532,27 +754,39 @@ public struct InscriptionPhotoViewer: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, WurdaSpace.s4)
             .padding(.vertical, WurdaSpace.s3)
-            .background(WurdaColor.runePanelBg)
+            .background(WurdaColor.runePanelBg.opacity(backdropOpacity))
+            .opacity(backdropOpacity)
         }
-        .background(WurdaColor.runePanelBg.ignoresSafeArea())
+        .background(WurdaColor.runePanelBg.opacity(backdropOpacity).ignoresSafeArea())
+        .accessibilityAction(.escape) {
+            dismiss()
+        }
         #if os(macOS)
         .frame(minWidth: 720, minHeight: 580)
         .onKeyPress(.leftArrow) {
-            step(by: -1)
+            step(by: -1, wrap: true)
             return .handled
         }
         .onKeyPress(.rightArrow) {
-            step(by: 1)
+            step(by: 1, wrap: true)
             return .handled
         }
         #endif
     }
 
-    private func step(by delta: Int) {
+    private func step(by delta: Int, wrap: Bool) {
         guard photos.count > 1 else { return }
-        let next = (selectedIndex + delta + photos.count) % photos.count
+        let next: Int
+        if wrap {
+            next = (safeIndex + delta + photos.count) % photos.count
+        } else {
+            next = min(max(safeIndex + delta, 0), photos.count - 1)
+            guard next != safeIndex else { return }
+        }
         if reduceMotion {
-            selectedIndex = next
+            withAnimation(.easeInOut(duration: 0.16)) {
+                selectedIndex = next
+            }
         } else {
             withAnimation(.easeInOut(duration: 0.2)) {
                 selectedIndex = next
@@ -561,31 +795,58 @@ public struct InscriptionPhotoViewer: View {
     }
 }
 
-#if os(iOS)
-private struct ZoomablePhotoRepresentable: UIViewRepresentable {
-    let fileURL: URL
-    let accessibilityText: String
+// MARK: - iOS Interactive Pager, Zoom, and Swipe-Down Dismiss
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
+#if os(iOS)
+private final class InteractivePhotoPagerView: UIView {
+    let prevScrollView = UIScrollView()
+    let currentScrollView = UIScrollView()
+    let nextScrollView = UIScrollView()
+
+    let prevImageView = UIImageView()
+    let currentImageView = UIImageView()
+    let nextImageView = UIImageView()
+
+    let pageGap: CGFloat = 24
+    var isGestureOrTransitionActive = false
+    var onEscape: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        clipsToBounds = false
+
+        configureSlot(scrollView: prevScrollView, imageView: prevImageView, accessible: false)
+        configureSlot(scrollView: currentScrollView, imageView: currentImageView, accessible: true)
+        configureSlot(scrollView: nextScrollView, imageView: nextImageView, accessible: false)
+
+        currentImageView.accessibilityIdentifier = "inscription-photo-viewer-image"
+        prevScrollView.isUserInteractionEnabled = false
+        nextScrollView.isUserInteractionEnabled = false
+        currentScrollView.isScrollEnabled = false
     }
 
-    func makeUIView(context: Context) -> UIScrollView {
-        let scrollView = UIScrollView()
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func configureSlot(scrollView: UIScrollView, imageView: UIImageView, accessible: Bool) {
         scrollView.minimumZoomScale = 1.0
         scrollView.maximumZoomScale = 5.0
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.showsVerticalScrollIndicator = false
+        scrollView.contentInsetAdjustmentBehavior = .never
         scrollView.backgroundColor = .clear
-        scrollView.delegate = context.coordinator
+        scrollView.bouncesZoom = true
+        scrollView.accessibilityElementsHidden = !accessible
 
-        let imageView = UIImageView()
         imageView.contentMode = .scaleAspectFit
         imageView.translatesAutoresizingMaskIntoConstraints = false
-        imageView.isAccessibilityElement = true
-        imageView.accessibilityLabel = accessibilityText
+        imageView.isAccessibilityElement = accessible
         imageView.accessibilityTraits = .image
+
         scrollView.addSubview(imageView)
+        addSubview(scrollView)
 
         NSLayoutConstraint.activate([
             imageView.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
@@ -595,57 +856,243 @@ private struct ZoomablePhotoRepresentable: UIViewRepresentable {
             imageView.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
             imageView.heightAnchor.constraint(equalTo: scrollView.frameLayoutGuide.heightAnchor),
         ])
-
-        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleDoubleTap(_:)))
-        doubleTap.numberOfTapsRequired = 2
-        scrollView.addGestureRecognizer(doubleTap)
-
-        context.coordinator.scrollView = scrollView
-        context.coordinator.imageView = imageView
-        context.coordinator.load(url: fileURL)
-        return scrollView
     }
 
-    func updateUIView(_ scrollView: UIScrollView, context: Context) {
-        context.coordinator.imageView?.accessibilityLabel = accessibilityText
-        if context.coordinator.loadedURL != fileURL {
-            scrollView.setZoomScale(1.0, animated: false)
-            context.coordinator.load(url: fileURL)
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard !isGestureOrTransitionActive else { return }
+        layoutRestingFrames()
+    }
+
+    func layoutRestingFrames(offsetX: CGFloat = 0) {
+        let w = bounds.width
+        let h = bounds.height
+        guard w > 0, h > 0 else { return }
+        let stride = w + pageGap
+        prevScrollView.frame = CGRect(x: -stride + offsetX, y: 0, width: w, height: h)
+        currentScrollView.frame = CGRect(x: offsetX, y: 0, width: w, height: h)
+        nextScrollView.frame = CGRect(x: stride + offsetX, y: 0, width: w, height: h)
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        onEscape?()
+        return true
+    }
+}
+
+private struct ZoomablePhotoRepresentable: UIViewRepresentable {
+    let signum: String
+    let photos: [ResolvedInscriptionPhoto]
+    @Binding var selectedIndex: Int
+    let reduceMotion: Bool
+    let onBackdropOpacityChange: (Double) -> Void
+    let onDismiss: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeUIView(context: Context) -> InteractivePhotoPagerView {
+        let view = InteractivePhotoPagerView()
+        let coordinator = context.coordinator
+        coordinator.pagerView = view
+
+        view.currentScrollView.delegate = coordinator
+        view.onEscape = { [weak coordinator] in
+            coordinator?.parent.onDismiss()
+        }
+
+        let doubleTap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        view.currentScrollView.addGestureRecognizer(doubleTap)
+
+        let pan = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.handlePan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = coordinator
+        view.addGestureRecognizer(pan)
+        coordinator.panGesture = pan
+
+        let safeIdx = clampedIndex(selectedIndex)
+        coordinator.displayedIndex = safeIdx
+        coordinator.reloadSlots(around: safeIdx, animatedFade: false)
+        return view
+    }
+
+    func updateUIView(_ view: InteractivePhotoPagerView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+
+        let safeIdx = clampedIndex(selectedIndex)
+        view.currentImageView.accessibilityLabel = accessibilityLabel(for: safeIdx)
+
+        guard !coordinator.isAnimatingTransition, !coordinator.isDragging else { return }
+
+        if coordinator.displayedIndex != safeIdx || coordinator.loadedPhotoIDs != photos.map(\.id) {
+            let previousIndex = coordinator.displayedIndex
+            view.currentScrollView.setZoomScale(1.0, animated: false)
+            view.currentScrollView.isScrollEnabled = false
+            coordinator.displayedIndex = safeIdx
+            coordinator.reloadSlots(around: safeIdx, animatedFade: previousIndex != safeIdx)
         }
     }
 
-    static func dismantleUIView(_ scrollView: UIScrollView, coordinator: Coordinator) {
-        coordinator.loadTask?.cancel()
+    static func dismantleUIView(_ view: InteractivePhotoPagerView, coordinator: Coordinator) {
+        coordinator.cancelAllLoads()
+    }
+
+    private func clampedIndex(_ index: Int) -> Int {
+        min(max(index, 0), max(photos.count - 1, 0))
+    }
+
+    private func accessibilityLabel(for index: Int) -> String {
+        guard photos.indices.contains(index) else { return signum }
+        return InscriptionPhotoCaptionBuilder.accessibilityLabel(
+            signum: signum,
+            photo: photos[index].photo,
+            index: index,
+            total: photos.count
+        )
     }
 
     @MainActor
-    final class Coordinator: NSObject, UIScrollViewDelegate {
-        weak var scrollView: UIScrollView?
-        weak var imageView: UIImageView?
-        var loadedURL: URL?
-        var loadTask: Task<Void, Never>?
+    final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+        var parent: ZoomablePhotoRepresentable
+        weak var pagerView: InteractivePhotoPagerView?
+        weak var panGesture: UIPanGestureRecognizer?
 
-        func load(url: URL) {
-            loadTask?.cancel()
-            loadedURL = url
-            imageView?.image = nil
-            loadTask = Task {
+        var displayedIndex = 0
+        var loadedPhotoIDs: [String] = []
+        var isDragging = false
+        var isAnimatingTransition = false
+        private var lockedAxis: PhotoViewerDragAxis = .undecided
+
+        private var prevURL: URL?
+        private var currentURL: URL?
+        private var nextURL: URL?
+
+        private var prevTask: Task<Void, Never>?
+        private var currentTask: Task<Void, Never>?
+        private var nextTask: Task<Void, Never>?
+
+        init(parent: ZoomablePhotoRepresentable) {
+            self.parent = parent
+        }
+
+        func cancelAllLoads() {
+            prevTask?.cancel()
+            currentTask?.cancel()
+            nextTask?.cancel()
+        }
+
+        func reloadSlots(around index: Int, animatedFade: Bool) {
+            guard let pagerView, !parent.photos.isEmpty else { return }
+            let photos = parent.photos
+            let clamped = min(max(index, 0), photos.count - 1)
+            loadedPhotoIDs = photos.map(\.id)
+
+            let prevTarget = clamped > 0 ? photos[clamped - 1].fileURL : nil
+            let currentTarget = photos[clamped].fileURL
+            let nextTarget = clamped < photos.count - 1 ? photos[clamped + 1].fileURL : nil
+
+            pagerView.currentImageView.accessibilityLabel = InscriptionPhotoCaptionBuilder.accessibilityLabel(
+                signum: parent.signum,
+                photo: photos[clamped].photo,
+                index: clamped,
+                total: photos.count
+            )
+
+            loadSlot(
+                url: prevTarget,
+                storedURL: &prevURL,
+                task: &prevTask,
+                imageView: pagerView.prevImageView,
+                animatedFade: false
+            )
+            loadSlot(
+                url: currentTarget,
+                storedURL: &currentURL,
+                task: &currentTask,
+                imageView: pagerView.currentImageView,
+                animatedFade: animatedFade
+            )
+            loadSlot(
+                url: nextTarget,
+                storedURL: &nextURL,
+                task: &nextTask,
+                imageView: pagerView.nextImageView,
+                animatedFade: false
+            )
+        }
+
+        private func loadSlot(
+            url: URL?,
+            storedURL: inout URL?,
+            task: inout Task<Void, Never>?,
+            imageView: UIImageView,
+            animatedFade: Bool
+        ) {
+            guard let url else {
+                task?.cancel()
+                storedURL = nil
+                imageView.image = nil
+                return
+            }
+            if storedURL == url, imageView.image != nil {
+                return
+            }
+            task?.cancel()
+            storedURL = url
+            if !animatedFade {
+                imageView.image = nil
+            }
+            task = Task { [weak imageView] in
                 let cgImage = await InscriptionPhotoImageCache.shared.image(for: url, maxPixelSize: 2048)
-                guard !Task.isCancelled else { return }
-                if let cgImage {
-                    imageView?.image = UIImage(cgImage: cgImage)
+                guard !Task.isCancelled, let imageView else { return }
+                let uiImage = cgImage.map { UIImage(cgImage: $0) }
+                if animatedFade, let uiImage {
+                    UIView.transition(
+                        with: imageView,
+                        duration: 0.18,
+                        options: [.transitionCrossDissolve, .allowUserInteraction]
+                    ) {
+                        imageView.image = uiImage
+                    }
+                } else {
+                    imageView.image = uiImage
                 }
             }
         }
 
+        // MARK: UIScrollViewDelegate
+
         func viewForZooming(in scrollView: UIScrollView) -> UIView? {
-            imageView
+            guard scrollView === pagerView?.currentScrollView else { return nil }
+            return pagerView?.currentImageView
         }
 
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            guard scrollView === pagerView?.currentScrollView else { return }
+            scrollView.isScrollEnabled = PhotoViewerGestureDecider.isZoomed(scrollView.zoomScale)
+        }
+
+        func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+            guard scrollView === pagerView?.currentScrollView else { return }
+            let zoomed = PhotoViewerGestureDecider.isZoomed(scale)
+            scrollView.isScrollEnabled = zoomed
+            if !zoomed && abs(scale - 1.0) > 0.001 {
+                scrollView.setZoomScale(1.0, animated: !parent.reduceMotion)
+            }
+        }
+
+        // MARK: Double Tap
+
         @objc func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
-            guard let scrollView else { return }
-            if scrollView.zoomScale > 1.05 {
-                scrollView.setZoomScale(1.0, animated: true)
+            guard let scrollView = pagerView?.currentScrollView,
+                  let imageView = pagerView?.currentImageView
+            else { return }
+            if PhotoViewerGestureDecider.isZoomed(scrollView.zoomScale) {
+                scrollView.setZoomScale(1.0, animated: !parent.reduceMotion)
+                scrollView.isScrollEnabled = false
             } else {
                 let point = gesture.location(in: imageView)
                 let size = scrollView.bounds.size
@@ -653,7 +1100,459 @@ private struct ZoomablePhotoRepresentable: UIViewRepresentable {
                 let w = size.width / targetScale
                 let h = size.height / targetScale
                 let rect = CGRect(x: point.x - w / 2, y: point.y - h / 2, width: w, height: h)
-                scrollView.zoom(to: rect, animated: true)
+                scrollView.isScrollEnabled = true
+                scrollView.zoom(to: rect, animated: !parent.reduceMotion)
+            }
+        }
+
+        // MARK: UIGestureRecognizerDelegate
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === panGesture, let pagerView else { return true }
+            if isAnimatingTransition {
+                return false
+            }
+            if PhotoViewerGestureDecider.isZoomed(pagerView.currentScrollView.zoomScale) {
+                return false
+            }
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            false
+        }
+
+        // MARK: Interactive Pan
+
+        @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
+            guard let pagerView else { return }
+            let translationPoint = gesture.translation(in: pagerView)
+            let velocityPoint = gesture.velocity(in: pagerView)
+            let translation = CGSize(width: translationPoint.x, height: translationPoint.y)
+            let velocity = CGSize(width: velocityPoint.x, height: velocityPoint.y)
+            let zoomScale = pagerView.currentScrollView.zoomScale
+
+            switch gesture.state {
+            case .began:
+                isDragging = true
+                pagerView.isGestureOrTransitionActive = true
+                lockedAxis = .undecided
+
+            case .changed:
+                lockedAxis = PhotoViewerGestureDecider.lockAxis(
+                    translation: translation,
+                    zoomScale: zoomScale,
+                    photoCount: parent.photos.count,
+                    currentAxis: lockedAxis
+                )
+
+                switch lockedAxis {
+                case .horizontal:
+                    pagerView.prevScrollView.isHidden = false
+                    pagerView.nextScrollView.isHidden = false
+                    pagerView.currentScrollView.transform = .identity
+                    pagerView.currentScrollView.alpha = 1.0
+                    parent.onBackdropOpacityChange(1.0)
+                    if !parent.reduceMotion {
+                        let offsetX = PhotoViewerGestureDecider.horizontalDisplayOffset(
+                            translationX: translation.width,
+                            containerWidth: pagerView.bounds.width,
+                            currentIndex: displayedIndex,
+                            photoCount: parent.photos.count
+                        )
+                        pagerView.layoutRestingFrames(offsetX: offsetX)
+                    } else {
+                        pagerView.layoutRestingFrames(offsetX: 0)
+                    }
+
+                case .verticalDown:
+                    pagerView.prevScrollView.isHidden = true
+                    pagerView.nextScrollView.isHidden = true
+                    let dragY = max(0, translation.height)
+                    let alpha = PhotoViewerGestureDecider.dismissBackdropOpacity(
+                        translationY: dragY,
+                        containerHeight: pagerView.bounds.height
+                    )
+                    parent.onBackdropOpacityChange(alpha)
+                    if !parent.reduceMotion {
+                        let scale = PhotoViewerGestureDecider.dismissPhotoScale(
+                            translationY: dragY,
+                            containerHeight: pagerView.bounds.height
+                        )
+                        pagerView.currentScrollView.transform = CGAffineTransform(
+                            translationX: translation.width * 0.25,
+                            y: dragY
+                        ).scaledBy(x: scale, y: scale)
+                        pagerView.currentScrollView.alpha = 1.0
+                    } else {
+                        pagerView.currentScrollView.transform = .identity
+                        pagerView.currentScrollView.alpha = CGFloat(alpha)
+                    }
+
+                case .undecided, .panZoomed:
+                    break
+                }
+
+            case .ended, .cancelled, .failed:
+                isDragging = false
+                let effectiveAxis: PhotoViewerDragAxis
+                if lockedAxis == .undecided {
+                    effectiveAxis = PhotoViewerGestureDecider.lockAxis(
+                        translation: translation,
+                        zoomScale: zoomScale,
+                        photoCount: parent.photos.count,
+                        currentAxis: .undecided
+                    )
+                } else {
+                    effectiveAxis = lockedAxis
+                }
+                let metrics = PhotoViewerGestureMetrics(
+                    translation: translation,
+                    velocity: velocity,
+                    containerSize: pagerView.bounds.size,
+                    zoomScale: zoomScale,
+                    currentIndex: displayedIndex,
+                    photoCount: parent.photos.count,
+                    lockedAxis: effectiveAxis
+                )
+                let outcome = gesture.state == .ended
+                    ? PhotoViewerGestureDecider.decideOutcome(metrics)
+                    : .springBack
+                lockedAxis = .undecided
+                handleOutcome(outcome, in: pagerView)
+
+            default:
+                break
+            }
+        }
+
+        private func handleOutcome(_ outcome: PhotoViewerGestureOutcome, in pagerView: InteractivePhotoPagerView) {
+            switch outcome {
+            case .nextPhoto:
+                transitionToPage(displayedIndex + 1, direction: 1, in: pagerView)
+            case .previousPhoto:
+                transitionToPage(displayedIndex - 1, direction: -1, in: pagerView)
+            case .closeViewer:
+                animateDismiss(in: pagerView)
+            case .springBack, .moveZoomed:
+                animateSpringBack(in: pagerView)
+            }
+        }
+
+        private func transitionToPage(_ targetIndex: Int, direction: Int, in pagerView: InteractivePhotoPagerView) {
+            guard parent.photos.indices.contains(targetIndex) else {
+                animateSpringBack(in: pagerView)
+                return
+            }
+
+            isAnimatingTransition = true
+            pagerView.isGestureOrTransitionActive = true
+
+            let preloadedImage = direction > 0 ? pagerView.nextImageView.image : pagerView.prevImageView.image
+            let targetPhoto = parent.photos[targetIndex]
+
+            displayedIndex = targetIndex
+            parent.selectedIndex = targetIndex
+
+            if parent.reduceMotion {
+                pagerView.currentScrollView.transform = .identity
+                pagerView.currentScrollView.alpha = 1.0
+                pagerView.currentScrollView.setZoomScale(1.0, animated: false)
+                pagerView.currentScrollView.isScrollEnabled = false
+                pagerView.prevScrollView.isHidden = false
+                pagerView.nextScrollView.isHidden = false
+                pagerView.layoutRestingFrames(offsetX: 0)
+
+                if let preloadedImage {
+                    currentTask?.cancel()
+                    currentURL = targetPhoto.fileURL
+                    UIView.transition(
+                        with: pagerView.currentImageView,
+                        duration: 0.18,
+                        options: [.transitionCrossDissolve]
+                    ) {
+                        pagerView.currentImageView.image = preloadedImage
+                    }
+                    reloadSlots(around: targetIndex, animatedFade: false)
+                } else {
+                    reloadSlots(around: targetIndex, animatedFade: true)
+                }
+
+                isAnimatingTransition = false
+                pagerView.isGestureOrTransitionActive = false
+                return
+            }
+
+            let targetOffset = direction > 0
+                ? -(pagerView.bounds.width + pagerView.pageGap)
+                : (pagerView.bounds.width + pagerView.pageGap)
+
+            UIView.animate(
+                withDuration: 0.28,
+                delay: 0,
+                usingSpringWithDamping: 0.9,
+                initialSpringVelocity: 0,
+                options: [.curveEaseOut]
+            ) {
+                pagerView.layoutRestingFrames(offsetX: targetOffset)
+                self.parent.onBackdropOpacityChange(1.0)
+            } completion: { _ in
+                if let preloadedImage {
+                    self.currentTask?.cancel()
+                    self.currentURL = targetPhoto.fileURL
+                    pagerView.currentImageView.image = preloadedImage
+                }
+                pagerView.currentScrollView.transform = .identity
+                pagerView.currentScrollView.alpha = 1.0
+                pagerView.currentScrollView.setZoomScale(1.0, animated: false)
+                pagerView.currentScrollView.isScrollEnabled = false
+                pagerView.prevScrollView.isHidden = false
+                pagerView.nextScrollView.isHidden = false
+                pagerView.layoutRestingFrames(offsetX: 0)
+                self.reloadSlots(around: targetIndex, animatedFade: false)
+                self.isAnimatingTransition = false
+                pagerView.isGestureOrTransitionActive = false
+            }
+        }
+
+        private func animateDismiss(in pagerView: InteractivePhotoPagerView) {
+            isAnimatingTransition = true
+            pagerView.isGestureOrTransitionActive = true
+
+            UIView.animate(
+                withDuration: 0.2,
+                delay: 0,
+                options: [.curveEaseIn]
+            ) {
+                self.parent.onBackdropOpacityChange(0.0)
+                if self.parent.reduceMotion {
+                    pagerView.currentScrollView.alpha = 0.0
+                } else {
+                    let dropY = max(pagerView.bounds.height * 0.6, 320)
+                    pagerView.currentScrollView.transform = CGAffineTransform(translationX: 0, y: dropY)
+                        .scaledBy(x: 0.85, y: 0.85)
+                    pagerView.currentScrollView.alpha = 0.0
+                }
+            } completion: { _ in
+                self.isAnimatingTransition = false
+                pagerView.isGestureOrTransitionActive = false
+                self.parent.onDismiss()
+            }
+        }
+
+        private func animateSpringBack(in pagerView: InteractivePhotoPagerView) {
+            isAnimatingTransition = true
+            pagerView.isGestureOrTransitionActive = true
+
+            let animations = {
+                pagerView.currentScrollView.transform = .identity
+                pagerView.currentScrollView.alpha = 1.0
+                pagerView.layoutRestingFrames(offsetX: 0)
+                self.parent.onBackdropOpacityChange(1.0)
+            }
+            let completion: (Bool) -> Void = { _ in
+                pagerView.prevScrollView.isHidden = false
+                pagerView.nextScrollView.isHidden = false
+                self.isAnimatingTransition = false
+                pagerView.isGestureOrTransitionActive = false
+            }
+
+            if parent.reduceMotion {
+                UIView.animate(withDuration: 0.15, animations: animations, completion: completion)
+            } else {
+                UIView.animate(
+                    withDuration: 0.3,
+                    delay: 0,
+                    usingSpringWithDamping: 0.86,
+                    initialSpringVelocity: 0,
+                    options: [.beginFromCurrentState, .allowUserInteraction],
+                    animations: animations,
+                    completion: completion
+                )
+            }
+        }
+    }
+}
+#endif
+
+// MARK: - macOS Trackpad Two-Finger Swipe
+
+#if os(macOS)
+private struct MacTrackpadSwipeMonitor: NSViewRepresentable {
+    let isZoomed: Bool
+    let currentIndex: Int
+    let photoCount: Int
+    let onStep: (Int) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeNSView(context: Context) -> MonitorHostView {
+        let view = MonitorHostView()
+        let coordinator = context.coordinator
+        coordinator.hostView = view
+        view.onDetach = { [weak coordinator] in
+            coordinator?.stopMonitoring()
+        }
+        coordinator.startMonitoring()
+        return view
+    }
+
+    func updateNSView(_ view: MonitorHostView, context: Context) {
+        context.coordinator.parent = self
+        if context.coordinator.monitor == nil {
+            context.coordinator.startMonitoring()
+        }
+    }
+
+    static func dismantleNSView(_ view: MonitorHostView, coordinator: Coordinator) {
+        coordinator.stopMonitoring()
+    }
+
+    final class MonitorHostView: NSView {
+        var onDetach: (() -> Void)?
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil {
+                onDetach?()
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
+    }
+
+    @MainActor
+    final class Coordinator {
+        var parent: MacTrackpadSwipeMonitor
+        weak var hostView: MonitorHostView?
+        var monitor: Any?
+
+        private var accumulatedX: CGFloat = 0
+        private var accumulatedY: CGFloat = 0
+        private var triggeredInGesture = false
+
+        init(parent: MacTrackpadSwipeMonitor) {
+            self.parent = parent
+        }
+
+        func startMonitoring() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .swipe]) { [weak self] event in
+                guard let self else { return event }
+                return self.handle(event)
+            }
+        }
+
+        func stopMonitoring() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        private func resetAccumulator() {
+            accumulatedX = 0
+            accumulatedY = 0
+            triggeredInGesture = false
+        }
+
+        private func handle(_ event: NSEvent) -> NSEvent? {
+            guard let hostView, let window = hostView.window, event.window === window else {
+                return event
+            }
+            if parent.isZoomed {
+                resetAccumulator()
+                return event
+            }
+
+            if event.type == .swipe {
+                let syntheticX: CGFloat = event.deltaX > 0 ? 80 : (event.deltaX < 0 ? -80 : 0)
+                let outcome = PhotoViewerGestureDecider.decideMacTrackpadSwipe(
+                    accumulatedDeltaX: syntheticX,
+                    accumulatedDeltaY: 0,
+                    zoomScale: 1.0,
+                    currentIndex: parent.currentIndex,
+                    photoCount: parent.photoCount
+                )
+                switch outcome {
+                case .nextPhoto:
+                    parent.onStep(1)
+                    return nil
+                case .previousPhoto:
+                    parent.onStep(-1)
+                    return nil
+                default:
+                    return event
+                }
+            }
+
+            guard event.type == .scrollWheel, event.hasPreciseScrollingDeltas else {
+                return event
+            }
+            if !event.momentumPhase.isEmpty {
+                return event
+            }
+
+            switch event.phase {
+            case .began, .mayBegin:
+                resetAccumulator()
+                return event
+
+            case .changed:
+                accumulatedX += event.scrollingDeltaX
+                accumulatedY += event.scrollingDeltaY
+                if !triggeredInGesture {
+                    let outcome = PhotoViewerGestureDecider.decideMacTrackpadSwipe(
+                        accumulatedDeltaX: accumulatedX,
+                        accumulatedDeltaY: accumulatedY,
+                        zoomScale: 1.0,
+                        currentIndex: parent.currentIndex,
+                        photoCount: parent.photoCount
+                    )
+                    switch outcome {
+                    case .nextPhoto:
+                        triggeredInGesture = true
+                        parent.onStep(1)
+                        return nil
+                    case .previousPhoto:
+                        triggeredInGesture = true
+                        parent.onStep(-1)
+                        return nil
+                    default:
+                        break
+                    }
+                }
+                if abs(accumulatedX) > abs(accumulatedY) {
+                    return nil
+                }
+                return event
+
+            case .ended, .cancelled:
+                if !triggeredInGesture {
+                    let outcome = PhotoViewerGestureDecider.decideMacTrackpadSwipe(
+                        accumulatedDeltaX: accumulatedX,
+                        accumulatedDeltaY: accumulatedY,
+                        zoomScale: 1.0,
+                        currentIndex: parent.currentIndex,
+                        photoCount: parent.photoCount
+                    )
+                    switch outcome {
+                    case .nextPhoto:
+                        parent.onStep(1)
+                    case .previousPhoto:
+                        parent.onStep(-1)
+                    default:
+                        break
+                    }
+                }
+                resetAccumulator()
+                return event
+
+            default:
+                return event
             }
         }
     }
