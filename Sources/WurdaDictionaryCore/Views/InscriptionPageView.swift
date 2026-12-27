@@ -6,6 +6,7 @@ import WurdaDesignUI
 /// Shared runic inscription detail view reusable on iPhone, iPad, and Mac.
 public struct InscriptionPageView: View {
     @Environment(\.wurdaAccent) private var accent
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Bindable var appState: AppState
     let idOrSignum: String
     let maxWidth: CGFloat
@@ -14,6 +15,7 @@ public struct InscriptionPageView: View {
 
     @State private var inscription: InscriptionResult?
     @State private var entryLemmasByID: [String: String] = [:]
+    @State private var photoContent: InscriptionPhotoContent = .none
     @State private var isLoading = true
     @State private var loadError: String?
 
@@ -31,27 +33,46 @@ public struct InscriptionPageView: View {
         self.onLoadedInscription = onLoadedInscription
     }
 
-    public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: WurdaSpace.s4) {
-                if isLoading {
-                    ProgressView("Loading inscription...")
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.vertical, WurdaSpace.s6)
-                } else if let loadError {
-                    Text(loadError)
-                        .font(WurdaTypography.body)
-                        .foregroundStyle(accent.accent)
-                } else if let inscription {
-                    content(inscription)
-                }
-            }
-            .padding(.horizontal, WurdaSpace.s4)
-            .padding(.vertical, WurdaSpace.s3)
-            .frame(maxWidth: maxWidth, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .center)
+    private var hasPhotos: Bool {
+        if case .photos(let items) = photoContent {
+            return !items.isEmpty
         }
-        .scrollDismissesKeyboard(.immediately)
+        return false
+    }
+
+    public var body: some View {
+        GeometryReader { proxy in
+            let useTwoColumns: Bool = {
+                #if os(watchOS)
+                return false
+                #else
+                return hasPhotos && proxy.size.width >= 700 && !dynamicTypeSize.isAccessibilitySize
+                #endif
+            }()
+            let containerWidth = useTwoColumns ? max(maxWidth, 1060) : maxWidth
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: WurdaSpace.s4) {
+                    if isLoading {
+                        ProgressView("Loading inscription...")
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, WurdaSpace.s6)
+                    } else if let loadError {
+                        Text(loadError)
+                            .font(WurdaTypography.body)
+                            .foregroundStyle(accent.accent)
+                    } else if let inscription {
+                        content(inscription, useTwoColumns: useTwoColumns, availableWidth: min(proxy.size.width, containerWidth))
+                    }
+                }
+                .padding(.horizontal, useTwoColumns ? WurdaSpace.s5 : WurdaSpace.s4)
+                .padding(.vertical, WurdaSpace.s3)
+                .frame(maxWidth: containerWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .background(WurdaColor.bgPage)
+        }
         .background(WurdaColor.bgPage)
         .task(id: idOrSignum) {
             await loadInscription()
@@ -59,7 +80,46 @@ public struct InscriptionPageView: View {
     }
 
     @ViewBuilder
-    private func content(_ ins: InscriptionResult) -> some View {
+    private func content(_ ins: InscriptionResult, useTwoColumns: Bool, availableWidth: CGFloat) -> some View {
+        headerSection(ins)
+
+        if useTwoColumns {
+            #if !os(watchOS)
+            let columnWidth = max((availableWidth - (WurdaSpace.s5 * 2) - WurdaSpace.s5) / 2, 260)
+            HStack(alignment: .top, spacing: WurdaSpace.s5) {
+                InscriptionPhotoCardView(
+                    signum: ins.signum,
+                    content: photoContent,
+                    maxImageHeight: 480,
+                    availableWidth: columnWidth
+                )
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+
+                VStack(alignment: .leading, spacing: WurdaSpace.s4) {
+                    detailsSections(ins, includeLinkOnlyCard: false)
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            #else
+            detailsSections(ins, includeLinkOnlyCard: false)
+            #endif
+        } else {
+            #if !os(watchOS)
+            if hasPhotos {
+                InscriptionPhotoCardView(
+                    signum: ins.signum,
+                    content: photoContent,
+                    maxImageHeight: 210,
+                    availableWidth: max(availableWidth - (WurdaSpace.s4 * 2), 240)
+                )
+            }
+            #endif
+            detailsSections(ins, includeLinkOnlyCard: true)
+        }
+    }
+
+    @ViewBuilder
+    private func headerSection(_ ins: InscriptionResult) -> some View {
         let title = ins.object.findPlace.place.flatMap { place in
             if let obj = ins.object.objectTypeEn {
                 return "\(place) \(obj)"
@@ -93,6 +153,10 @@ public struct InscriptionPageView: View {
             .foregroundStyle(WurdaColor.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .wurdaSelectableText()
+    }
+
+    @ViewBuilder
+    private func detailsSections(_ ins: InscriptionResult, includeLinkOnlyCard: Bool) -> some View {
 
         let cleanTranslit = AppFormatting.cleanRundataText(ins.transliteration)
         if appState.config.checkInscriptionRuneCompleteness {
@@ -202,6 +266,12 @@ public struct InscriptionPageView: View {
             }
         }
 
+        #if !os(watchOS)
+        if includeLinkOnlyCard, case .linkOnly = photoContent {
+            InscriptionPhotoCardView(signum: ins.signum, content: photoContent)
+        }
+        #endif
+
         Text(appState.config.inscriptionsCredit)
             .font(WurdaTypography.small)
             .foregroundStyle(WurdaColor.textMuted)
@@ -211,6 +281,7 @@ public struct InscriptionPageView: View {
         isLoading = true
         loadError = nil
         entryLemmasByID = [:]
+        photoContent = .none
         onLoadedInscription?(idOrSignum, nil)
         guard let engine = appState.engine else {
             loadError = "Dictionary engine is unavailable."
@@ -220,7 +291,9 @@ public struct InscriptionPageView: View {
         }
         do {
             let loaded = try await engine.inscription(idOrSignum)
+            let resolvedPhotos = await appState.photosContent(for: loaded.id)
             inscription = loaded
+            photoContent = resolvedPhotos
             let displayTitle = loaded.object.findPlace.place.flatMap { place in
                 if let obj = loaded.object.objectTypeEn {
                     return "\(place) \(obj)"

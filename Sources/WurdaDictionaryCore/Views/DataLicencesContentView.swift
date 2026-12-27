@@ -7,13 +7,21 @@ public struct DataLicencesContentView: View {
     @Environment(\.wurdaAccent) private var accent
     let config: AppConfig
     let metadata: LoadedPackMetadata
+    let photoSummary: InscriptionPhotoSummary?
     let maxWidth: CGFloat
     let headerTitle: String?
     @State private var showFullOFL = false
 
-    public init(config: AppConfig, metadata: LoadedPackMetadata, maxWidth: CGFloat = 700, headerTitle: String? = nil) {
+    public init(
+        config: AppConfig,
+        metadata: LoadedPackMetadata,
+        photoSummary: InscriptionPhotoSummary? = nil,
+        maxWidth: CGFloat = 700,
+        headerTitle: String? = nil
+    ) {
         self.config = config
         self.metadata = metadata
+        self.photoSummary = photoSummary
         self.maxWidth = maxWidth
         self.headerTitle = headerTitle
     }
@@ -33,6 +41,12 @@ public struct DataLicencesContentView: View {
                         LabeledContent("Lexicon", value: metadata.lexiconPackVersions.joined(separator: ", "))
                         LabeledContent("Words", value: AppFormatting.formatCount(metadata.entryCount))
                         LabeledContent("Inscriptions", value: "\(metadata.inscriptionsPackVersions.joined(separator: ", ")) (\(AppFormatting.formatCount(metadata.inscriptionCount)))")
+                        if let photoSummary, photoSummary.photoCount > 0 {
+                            LabeledContent(
+                                "Inscription photos",
+                                value: "\(photoSummary.version) (\(AppFormatting.formatCount(photoSummary.photoCount)) photos)"
+                            )
+                        }
                         LabeledContent("Engine", value: metadata.wurdaVersion)
                         Text("Every data pack is signed and checked offline before the app opens it.")
                             .font(WurdaTypography.small)
@@ -92,6 +106,42 @@ public struct DataLicencesContentView: View {
                                 .frame(minHeight: WurdaLayout.minTouchTarget, alignment: .leading)
                                 .wurdaPointerHover()
                             Link(config.inscriptionsSourceLinkTitle, destination: config.inscriptionsSourceURL)
+                                .font(WurdaTypography.small.weight(.semibold))
+                                .foregroundStyle(accent.accent)
+                                .frame(minHeight: WurdaLayout.minTouchTarget, alignment: .leading)
+                                .wurdaPointerHover()
+                        }
+                    }
+                }
+
+                if let photosCredit = config.photosCredit, let photoSummary, photoSummary.photoCount > 0 {
+                    SectionCard(title: "Inscription photos") {
+                        VStack(alignment: .leading, spacing: WurdaSpace.s2) {
+                            Text("\(AppFormatting.formatCount(photoSummary.photoCount)) photos of \(AppFormatting.formatCount(photoSummary.inscriptionsWithPhotosCount)) inscriptions.")
+                                .font(WurdaTypography.body)
+                                .foregroundStyle(WurdaColor.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .wurdaSelectableText()
+                            if !photoSummary.licences.isEmpty {
+                                Text("Licences: \(photoSummary.licences.joined(separator: ", ")).")
+                                    .font(WurdaTypography.small)
+                                    .foregroundStyle(WurdaColor.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .wurdaSelectableText()
+                            }
+                            Text(photosCredit.summary)
+                                .font(WurdaTypography.small)
+                                .foregroundStyle(WurdaColor.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .wurdaSelectableText()
+                            ForEach(photosCredit.sources) { source in
+                                Link(source.name, destination: source.url)
+                                    .font(WurdaTypography.small.weight(.semibold))
+                                    .foregroundStyle(accent.accent)
+                                    .frame(minHeight: WurdaLayout.minTouchTarget, alignment: .leading)
+                                    .wurdaPointerHover()
+                            }
+                            Link(photosCredit.collectionTitle, destination: photosCredit.collectionURL)
                                 .font(WurdaTypography.small.weight(.semibold))
                                 .foregroundStyle(accent.accent)
                                 .frame(minHeight: WurdaLayout.minTouchTarget, alignment: .leading)

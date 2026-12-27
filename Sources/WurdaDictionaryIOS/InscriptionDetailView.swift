@@ -39,7 +39,7 @@ public struct InscriptionDetailView: View {
         InscriptionPageView(
             appState: appState,
             idOrSignum: idOrSignum,
-            maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 900 : 700,
+            maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 1060 : 700,
             onOpenWord: { entryID in
                 KeyboardDismissal.dismiss()
                 if let onOpenWord {
