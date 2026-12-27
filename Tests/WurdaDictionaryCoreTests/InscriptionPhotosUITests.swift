@@ -335,5 +335,369 @@ struct InscriptionPhotosUITests {
         let decoded = try #require(await cache.image(for: fileURL, maxPixelSize: 256))
         #expect(max(decoded.width, decoded.height) <= 256)
     }
+
+    @Test("Photo viewer gesture rules keep zoomed drags as pan and resolve unzoomed swipes")
+    func photoViewerGestureDecisions() {
+        let size = CGSize(width: 400, height: 800)
+
+        // Zoomed state always pans regardless of direction or speed.
+        for scale: CGFloat in [1.05, 2.0, 4.0] {
+            #expect(PhotoViewerGestureDecider.isZoomed(scale))
+            #expect(
+                PhotoViewerGestureDecider.lockAxis(
+                    translation: CGSize(width: -160, height: 0),
+                    zoomScale: scale,
+                    photoCount: 3,
+                    currentAxis: .undecided
+                ) == .panZoomed
+            )
+            #expect(
+                PhotoViewerGestureDecider.lockAxis(
+                    translation: CGSize(width: 0, height: 220),
+                    zoomScale: scale,
+                    photoCount: 3,
+                    currentAxis: .undecided
+                ) == .panZoomed
+            )
+            #expect(
+                PhotoViewerGestureDecider.decideOutcome(
+                    PhotoViewerGestureMetrics(
+                        translation: CGSize(width: -180, height: 260),
+                        velocity: CGSize(width: -900, height: 1200),
+                        containerSize: size,
+                        zoomScale: scale,
+                        currentIndex: 1,
+                        photoCount: 3,
+                        lockedAxis: .horizontal
+                    )
+                ) == .moveZoomed
+            )
+        }
+
+        // Unzoomed axis locking and deadzone.
+        #expect(!PhotoViewerGestureDecider.isZoomed(1.0))
+        #expect(!PhotoViewerGestureDecider.isZoomed(1.01))
+        #expect(
+            PhotoViewerGestureDecider.lockAxis(
+                translation: CGSize(width: 3, height: 4),
+                zoomScale: 1.0,
+                photoCount: 3,
+                currentAxis: .undecided
+            ) == .undecided
+        )
+        #expect(
+            PhotoViewerGestureDecider.lockAxis(
+                translation: CGSize(width: -24, height: 6),
+                zoomScale: 1.0,
+                photoCount: 3,
+                currentAxis: .undecided
+            ) == .horizontal
+        )
+        #expect(
+            PhotoViewerGestureDecider.lockAxis(
+                translation: CGSize(width: 6, height: 30),
+                zoomScale: 1.0,
+                photoCount: 3,
+                currentAxis: .undecided
+            ) == .verticalDown
+        )
+        // Upward drag never locks to dismiss.
+        #expect(
+            PhotoViewerGestureDecider.lockAxis(
+                translation: CGSize(width: 4, height: -40),
+                zoomScale: 1.0,
+                photoCount: 3,
+                currentAxis: .undecided
+            ) == .undecided
+        )
+        // Locked axis stays sticky.
+        #expect(
+            PhotoViewerGestureDecider.lockAxis(
+                translation: CGSize(width: 0, height: 200),
+                zoomScale: 1.0,
+                photoCount: 3,
+                currentAxis: .horizontal
+            ) == .horizontal
+        )
+        // Single photo sideways locks horizontal and springs back (never closes).
+        #expect(
+            PhotoViewerGestureDecider.lockAxis(
+                translation: CGSize(width: -40, height: 5),
+                zoomScale: 1.0,
+                photoCount: 1,
+                currentAxis: .undecided
+            ) == .horizontal
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideOutcome(
+                PhotoViewerGestureMetrics(
+                    translation: CGSize(width: -180, height: 10),
+                    velocity: CGSize(width: -800, height: 0),
+                    containerSize: size,
+                    zoomScale: 1.0,
+                    currentIndex: 0,
+                    photoCount: 1,
+                    lockedAxis: .horizontal
+                )
+            ) == .springBack
+        )
+
+        // Horizontal paging: long drag, fast flick, short drag, edge bounce.
+        #expect(
+            PhotoViewerGestureDecider.decideOutcome(
+                PhotoViewerGestureMetrics(
+                    translation: CGSize(width: -120, height: 0),
+                    velocity: .zero,
+                    containerSize: size,
+                    zoomScale: 1.0,
+                    currentIndex: 0,
+                    photoCount: 3,
+                    lockedAxis: .horizontal
+                )
+            ) == .nextPhoto
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideOutcome(
+                PhotoViewerGestureMetrics(
+                    translation: CGSize(width: -36, height: 0),
+                    velocity: CGSize(width: -750, height: 0),
+                    containerSize: size,
+                    zoomScale: 1.0,
+                    currentIndex: 1,
+                    photoCount: 3,
+                    lockedAxis: .horizontal
+                )
+            ) == .nextPhoto
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideOutcome(
+                PhotoViewerGestureMetrics(
+                    translation: CGSize(width: 120, height: 0),
+                    velocity: .zero,
+                    containerSize: size,
+                    zoomScale: 1.0,
+                    currentIndex: 2,
+                    photoCount: 3,
+                    lockedAxis: .horizontal
+                )
+            ) == .previousPhoto
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideOutcome(
+                PhotoViewerGestureMetrics(
+                    translation: CGSize(width: 32, height: 0),
+                    velocity: CGSize(width: 680, height: 0),
+                    containerSize: size,
+                    zoomScale: 1.0,
+                    currentIndex: 1,
+                    photoCount: 3,
+                    lockedAxis: .horizontal
+                )
+            ) == .previousPhoto
+        )
+        // Short/slow horizontal drag springs back.
+        #expect(
+            PhotoViewerGestureDecider.decideOutcome(
+                PhotoViewerGestureMetrics(
+                    translation: CGSize(width: -40, height: 0),
+                    velocity: CGSize(width: -80, height: 0),
+                    containerSize: size,
+                    zoomScale: 1.0,
+                    currentIndex: 0,
+                    photoCount: 3,
+                    lockedAxis: .horizontal
+                )
+            ) == .springBack
+        )
+        // Edge bounce at first and last photo.
+        #expect(
+            PhotoViewerGestureDecider.decideOutcome(
+                PhotoViewerGestureMetrics(
+                    translation: CGSize(width: 180, height: 0),
+                    velocity: CGSize(width: 900, height: 0),
+                    containerSize: size,
+                    zoomScale: 1.0,
+                    currentIndex: 0,
+                    photoCount: 3,
+                    lockedAxis: .horizontal
+                )
+            ) == .springBack
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideOutcome(
+                PhotoViewerGestureMetrics(
+                    translation: CGSize(width: -180, height: 0),
+                    velocity: CGSize(width: -900, height: 0),
+                    containerSize: size,
+                    zoomScale: 1.0,
+                    currentIndex: 2,
+                    photoCount: 3,
+                    lockedAxis: .horizontal
+                )
+            ) == .springBack
+        )
+
+        // Vertical dismiss: long pull, fast flick, single photo, short pull, reversed flick.
+        #expect(
+            PhotoViewerGestureDecider.decideOutcome(
+                PhotoViewerGestureMetrics(
+                    translation: CGSize(width: 0, height: 180),
+                    velocity: .zero,
+                    containerSize: size,
+                    zoomScale: 1.0,
+                    currentIndex: 0,
+                    photoCount: 3,
+                    lockedAxis: .verticalDown
+                )
+            ) == .closeViewer
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideOutcome(
+                PhotoViewerGestureMetrics(
+                    translation: CGSize(width: 0, height: 180),
+                    velocity: .zero,
+                    containerSize: size,
+                    zoomScale: 1.0,
+                    currentIndex: 0,
+                    photoCount: 1,
+                    lockedAxis: .verticalDown
+                )
+            ) == .closeViewer
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideOutcome(
+                PhotoViewerGestureMetrics(
+                    translation: CGSize(width: 0, height: 48),
+                    velocity: CGSize(width: 0, height: 850),
+                    containerSize: size,
+                    zoomScale: 1.0,
+                    currentIndex: 0,
+                    photoCount: 1,
+                    lockedAxis: .verticalDown
+                )
+            ) == .closeViewer
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideOutcome(
+                PhotoViewerGestureMetrics(
+                    translation: CGSize(width: 0, height: 60),
+                    velocity: CGSize(width: 0, height: 120),
+                    containerSize: size,
+                    zoomScale: 1.0,
+                    currentIndex: 0,
+                    photoCount: 3,
+                    lockedAxis: .verticalDown
+                )
+            ) == .springBack
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideOutcome(
+                PhotoViewerGestureMetrics(
+                    translation: CGSize(width: 0, height: 160),
+                    velocity: CGSize(width: 0, height: -400),
+                    containerSize: size,
+                    zoomScale: 1.0,
+                    currentIndex: 0,
+                    photoCount: 3,
+                    lockedAxis: .verticalDown
+                )
+            ) == .springBack
+        )
+
+        // Rubber-band and backdrop fade helpers.
+        #expect(
+            PhotoViewerGestureDecider.horizontalDisplayOffset(
+                translationX: -120,
+                containerWidth: 400,
+                currentIndex: 0,
+                photoCount: 3
+            ) == -120
+        )
+        let edgeOffset = PhotoViewerGestureDecider.horizontalDisplayOffset(
+            translationX: 120,
+            containerWidth: 400,
+            currentIndex: 0,
+            photoCount: 3
+        )
+        #expect(edgeOffset > 0 && edgeOffset < 120)
+        #expect(PhotoViewerGestureDecider.dismissBackdropOpacity(translationY: 0, containerHeight: 800) == 1.0)
+        let midFade = PhotoViewerGestureDecider.dismissBackdropOpacity(translationY: 180, containerHeight: 800)
+        #expect(midFade > 0.0 && midFade < 1.0)
+        #expect(PhotoViewerGestureDecider.dismissBackdropOpacity(translationY: 500, containerHeight: 800) == 0.0)
+
+        // macOS trackpad swipe decisions.
+        #expect(
+            PhotoViewerGestureDecider.decideMacTrackpadSwipe(
+                accumulatedDeltaX: -90,
+                accumulatedDeltaY: 10,
+                zoomScale: 1.0,
+                currentIndex: 0,
+                photoCount: 3
+            ) == .nextPhoto
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideMacTrackpadSwipe(
+                accumulatedDeltaX: 90,
+                accumulatedDeltaY: 10,
+                zoomScale: 1.0,
+                currentIndex: 2,
+                photoCount: 3
+            ) == .previousPhoto
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideMacTrackpadSwipe(
+                accumulatedDeltaX: -90,
+                accumulatedDeltaY: 0,
+                zoomScale: 2.0,
+                currentIndex: 0,
+                photoCount: 3
+            ) == .moveZoomed
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideMacTrackpadSwipe(
+                accumulatedDeltaX: 90,
+                accumulatedDeltaY: 0,
+                zoomScale: 1.0,
+                currentIndex: 0,
+                photoCount: 3
+            ) == .springBack
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideMacTrackpadSwipe(
+                accumulatedDeltaX: -90,
+                accumulatedDeltaY: 0,
+                zoomScale: 1.0,
+                currentIndex: 2,
+                photoCount: 3
+            ) == .springBack
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideMacTrackpadSwipe(
+                accumulatedDeltaX: -30,
+                accumulatedDeltaY: 0,
+                zoomScale: 1.0,
+                currentIndex: 1,
+                photoCount: 3
+            ) == .springBack
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideMacTrackpadSwipe(
+                accumulatedDeltaX: -80,
+                accumulatedDeltaY: 100,
+                zoomScale: 1.0,
+                currentIndex: 1,
+                photoCount: 3
+            ) == .springBack
+        )
+        #expect(
+            PhotoViewerGestureDecider.decideMacTrackpadSwipe(
+                accumulatedDeltaX: -120,
+                accumulatedDeltaY: 0,
+                zoomScale: 1.0,
+                currentIndex: 0,
+                photoCount: 1
+            ) == .springBack
+        )
+    }
     #endif
 }
