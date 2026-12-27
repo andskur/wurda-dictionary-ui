@@ -1,0 +1,365 @@
+import CryptoKit
+import Foundation
+import Wurda
+
+// Generates word-index.json from one or more signed lexicon packs and one or
+// more signed inscriptions packs. Emits 7-element tuples including `carved` so
+// apps can badge carved words without loading the full entry detail.
+
+private let asciiLetters: [String] = Array("abcdefghijklmnopqrstuvwxyz").map(String.init)
+private let nordicExtraLetters: [String] = [
+    "á", "ð", "é", "í", "ó", "ú", "ý", "þ", "æ", "œ", "ø", "ǿ", "ǫ",
+    "ā", "ē", "ī", "ō", "ū", "ą", "į", "ų", "ƕ",
+]
+private let initialPrefixes: [String] = asciiLetters + nordicExtraLetters + ["-"]
+private let childChars: [String] = asciiLetters + nordicExtraLetters + [" ", "-"]
+
+private let pgmcLetterOrder: [String] =
+    Array("abcdefghijklmnopqrst").map(String.init) + ["þ"] + Array("uvwxyz").map(String.init) + ["-"]
+private let dataDrivenLetterOrder: [String] = [
+    "a", "á", "b", "c", "d", "ð", "e", "é", "f", "g", "h", "i", "í", "j", "k",
+    "l", "m", "n", "o", "ó", "p", "q", "r", "s", "t", "u", "ú", "v", "w", "x",
+    "y", "ý", "z", "þ", "æ", "œ", "ø", "ǿ", "ǫ", "-",
+]
+
+struct CollectedEntry {
+    let id: String
+    let lemma: String
+    let pos: String
+    let wordClass: String?
+    let gloss: String
+    let attested: Bool
+    let carved: Bool
+}
+
+enum RawJSON: Encodable {
+    case string(String)
+    case bool(Bool)
+    case null
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .string(let s): try c.encode(s)
+        case .bool(let b): try c.encode(b)
+        case .null: try c.encodeNil()
+        }
+    }
+}
+
+struct IndexPayload: Encodable {
+    let format: Int = 1
+    let lexiconRelease: String?
+    let inscriptionsRelease: String?
+    let packSha256: String
+    let count: Int
+    let fields: [String]
+    let entries: [[RawJSON]]
+}
+
+enum AlphabetMode: String {
+    case pgmc
+    case dataDriven = "data-driven"
+}
+
+private func stripLeadingAsterisks(_ s: String) -> String {
+    var result = s.trimmingCharacters(in: .whitespacesAndNewlines)
+    while result.hasPrefix("*") {
+        result.removeFirst()
+    }
+    return result
+}
+
+private func stripLeadingHyphens(_ s: String) -> String {
+    var result = s
+    while result.hasPrefix("-") {
+        result.removeFirst()
+    }
+    return result
+}
+
+private func stripCombiningMarks(_ s: String) -> String {
+    String(s.unicodeScalars.filter { !$0.properties.generalCategory.isCombining })
+}
+
+private extension Unicode.GeneralCategory {
+    var isCombining: Bool {
+        switch self {
+        case .nonspacingMark, .spacingMark, .enclosingMark:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+private func indexLetter(for lemma: String, mode: AlphabetMode) -> String {
+    let cleaned = stripLeadingAsterisks(lemma)
+    guard !cleaned.isEmpty, !cleaned.hasPrefix("-") else {
+        return "-"
+    }
+    let first = String(cleaned.prefix(1)).lowercased()
+    switch mode {
+    case .dataDriven:
+        let precomposed = first.precomposedStringWithCanonicalMapping
+        return precomposed.isEmpty ? "-" : precomposed
+    case .pgmc:
+        if first == "þ" { return "þ" }
+        if first == "ƕ" { return "h" }
+        if first == "æ" { return "a" }
+        let decomposed = stripCombiningMarks(first.decomposedStringWithCanonicalMapping)
+        let base = decomposed.isEmpty ? first : String(decomposed.prefix(1))
+        if base == "æ" { return "a" }
+        if base == "ǫ" { return "o" }
+        return base.isEmpty ? "-" : base
+    }
+}
+
+private func sortKey(for lemma: String, mode: AlphabetMode) -> String {
+    let cleaned = stripLeadingHyphens(stripLeadingAsterisks(lemma))
+    var out = ""
+    switch mode {
+    case .dataDriven:
+        let order = dataDrivenLetterOrder
+        let rankMap = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+        for ch in cleaned.lowercased() {
+            let s = String(ch).precomposedStringWithCanonicalMapping
+            if let r = rankMap[s] {
+                out += String(format: "%03d", r)
+            } else {
+                out += s
+            }
+        }
+    case .pgmc:
+        for scalar in cleaned.decomposedStringWithCanonicalMapping.unicodeScalars {
+            if scalar.properties.generalCategory.isCombining { continue }
+            let lower = String(scalar).lowercased()
+            switch lower {
+            case "þ": out += "t\u{FFFF}"
+            case "ƕ": out += "hw"
+            case "æ": out += "ae"
+            case "ǫ": out += "o"
+            default: out += lower
+            }
+        }
+    }
+    return out
+}
+
+struct CLIArgs {
+    let lexicons: [URL]
+    let inscriptions: [URL]
+    let primaryLanguage: String?
+    let alphabetMode: AlphabetMode
+    let includeCarvedField: Bool
+    let out: URL
+}
+
+private func parseArgs() -> CLIArgs {
+    var lexicons: [URL] = []
+    var inscriptions: [URL] = []
+    var primaryLanguage: String?
+    var alphabetMode: AlphabetMode = .pgmc
+    var includeCarvedField = true
+    var out: String?
+
+    var i = 1
+    let args = CommandLine.arguments
+    while i < args.count {
+        switch args[i] {
+        case "--lexicon":
+            i += 1
+            lexicons.append(URL(fileURLWithPath: args[i]))
+        case "--inscriptions":
+            i += 1
+            inscriptions.append(URL(fileURLWithPath: args[i]))
+        case "--primary-language":
+            i += 1
+            primaryLanguage = args[i]
+        case "--alphabet-mode":
+            i += 1
+            guard let mode = AlphabetMode(rawValue: args[i]) else {
+                fputs("Invalid --alphabet-mode: \(args[i]) (expected pgmc or data-driven)\n", stderr)
+                exit(2)
+            }
+            alphabetMode = mode
+        case "--legacy-6-fields":
+            includeCarvedField = false
+        case "--out":
+            i += 1
+            out = args[i]
+        default:
+            fputs("Unknown argument: \(args[i])\n", stderr)
+            exit(2)
+        }
+        i += 1
+    }
+
+    guard !lexicons.isEmpty, let out else {
+        fputs("Usage: WordIndexGenerator --lexicon <wpk> [--lexicon <wpk>...] [--inscriptions <wpk>...] [--primary-language <code>] [--alphabet-mode pgmc|data-driven] [--legacy-6-fields] --out <json>\n", stderr)
+        exit(2)
+    }
+
+    return CLIArgs(
+        lexicons: lexicons,
+        inscriptions: inscriptions,
+        primaryLanguage: primaryLanguage,
+        alphabetMode: alphabetMode,
+        includeCarvedField: includeCarvedField,
+        out: URL(fileURLWithPath: out)
+    )
+}
+
+private func sha256Hex(_ data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+}
+
+let cli = parseArgs()
+
+let engine = try Wurda(lexicons: cli.lexicons, inscriptions: cli.inscriptions, verify: .signed)
+let info = try engine.info()
+
+let targetPackSummary: PackSummary?
+let indexedLexiconURL: URL
+if let lang = cli.primaryLanguage {
+    if let matchIdx = info.packs.firstIndex(where: { $0.languages.contains(lang) }) {
+        targetPackSummary = info.packs[matchIdx]
+        if matchIdx < cli.lexicons.count {
+            indexedLexiconURL = cli.lexicons[matchIdx]
+        } else {
+            // Fall back to probing individual pack metadata if pack ordering differs.
+            var foundURL: URL?
+            for url in cli.lexicons {
+                if let single = try? Wurda(lexicons: [url], inscriptions: [], verify: .signed),
+                   let singleInfo = try? single.info(),
+                   singleInfo.packs.contains(where: { $0.languages.contains(lang) }) {
+                    foundURL = url
+                    break
+                }
+            }
+            indexedLexiconURL = foundURL ?? cli.lexicons[0]
+        }
+    } else {
+        targetPackSummary = info.packs.first
+        indexedLexiconURL = cli.lexicons[0]
+    }
+} else {
+    targetPackSummary = info.packs.first
+    indexedLexiconURL = cli.lexicons[0]
+}
+let indexedLexiconData = try Data(contentsOf: indexedLexiconURL)
+let packSHA = sha256Hex(indexedLexiconData)
+let expectedCount = targetPackSummary.map { Int($0.counts.entries) }
+    ?? info.packs.reduce(0) { $0 + Int($1.counts.entries) }
+let effectiveLanguage = cli.primaryLanguage
+let lexiconRelease = targetPackSummary?.dataVersion
+let inscriptionsRelease = info.inscriptionsPacks?.first?.dataVersion ?? info.inscriptionsPack?.dataVersion
+
+let limit: Int = 100
+let maxDepth = 24
+var visited = Set<String>()
+var queue = initialPrefixes
+var entriesById: [String: CollectedEntry] = [:]
+var queries = 0
+
+while !queue.isEmpty {
+    let prefix = queue.removeFirst()
+    if visited.contains(prefix) { continue }
+    visited.insert(prefix)
+
+    let res = try engine.search(SearchRequest(
+        query: prefix,
+        language: effectiveLanguage,
+        mode: .headword,
+        limit: limit,
+        typos: false,
+        attestedOnly: false
+    ))
+    queries += 1
+
+    for hit in res.hits {
+        if let effectiveLanguage, hit.language != effectiveLanguage {
+            continue
+        }
+        if entriesById[hit.entryId] == nil {
+            entriesById[hit.entryId] = CollectedEntry(
+                id: hit.entryId,
+                lemma: hit.lemma,
+                pos: hit.pos,
+                wordClass: hit.class,
+                gloss: hit.glossPreview,
+                attested: hit.label.kind == .attested,
+                carved: !hit.label.inscriptions.isEmpty
+            )
+        }
+    }
+
+    if (res.truncated || res.hits.count >= limit) && prefix.count < maxDepth {
+        for ch in childChars {
+            let next = prefix + ch
+            if !visited.contains(next) {
+                queue.append(next)
+            }
+        }
+    }
+}
+
+guard entriesById.count == expectedCount else {
+    fputs("error: collected \(entriesById.count) unique entries, expected \(expectedCount) after \(queries) queries\n", stderr)
+    exit(1)
+}
+
+let activeLetterOrder = cli.alphabetMode == .dataDriven ? dataDrivenLetterOrder : pgmcLetterOrder
+let activeLetterRank = Dictionary(uniqueKeysWithValues: activeLetterOrder.enumerated().map { ($1, $0) })
+
+let sorted = entriesById.values.sorted { a, b in
+    let la = indexLetter(for: a.lemma, mode: cli.alphabetMode)
+    let lb = indexLetter(for: b.lemma, mode: cli.alphabetMode)
+    let ra = activeLetterRank[la] ?? (activeLetterOrder.count - 1)
+    let rb = activeLetterRank[lb] ?? (activeLetterOrder.count - 1)
+    if ra != rb { return ra < rb }
+    if la != lb { return la < lb }
+    let ka = sortKey(for: a.lemma, mode: cli.alphabetMode)
+    let kb = sortKey(for: b.lemma, mode: cli.alphabetMode)
+    if ka != kb { return ka < kb }
+    if a.lemma != b.lemma { return a.lemma < b.lemma }
+    return a.id < b.id
+}
+
+let fields = cli.includeCarvedField
+    ? ["id", "lemma", "pos", "class", "gloss", "attested", "carved"]
+    : ["id", "lemma", "pos", "class", "gloss", "attested"]
+
+let payload = IndexPayload(
+    lexiconRelease: lexiconRelease,
+    inscriptionsRelease: inscriptionsRelease,
+    packSha256: packSHA,
+    count: sorted.count,
+    fields: fields,
+    entries: sorted.map { entry in
+        var row: [RawJSON] = [
+            .string(entry.id),
+            .string(entry.lemma),
+            .string(entry.pos),
+            entry.wordClass.map(RawJSON.string) ?? .null,
+            .string(entry.gloss),
+            .bool(entry.attested),
+        ]
+        if cli.includeCarvedField {
+            row.append(.bool(entry.carved))
+        }
+        return row
+    }
+)
+
+let encoder = JSONEncoder()
+encoder.outputFormatting = [.withoutEscapingSlashes]
+let json = try encoder.encode(payload)
+let tmpURL = cli.out.appendingPathExtension("tmp.\(ProcessInfo.processInfo.processIdentifier)")
+try json.write(to: tmpURL, options: .atomic)
+if FileManager.default.fileExists(atPath: cli.out.path) {
+    try FileManager.default.removeItem(at: cli.out)
+}
+try FileManager.default.moveItem(at: tmpURL, to: cli.out)
+
+print("Wrote \(cli.out.path): \(sorted.count) entries (\(queries) queries, \(json.count) bytes, packSha256=\(packSHA))")
