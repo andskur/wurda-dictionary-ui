@@ -113,7 +113,7 @@ jobs:
         run: |
           swift build --disable-keychain
           xcodebuild test \
-            -scheme WurdaDictionaryCore \
+            -scheme WurdaDictionaryUI-Package \
             -destination "platform=macOS" \
             -derivedDataPath .build/dd-macos
 
