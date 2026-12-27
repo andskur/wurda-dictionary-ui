@@ -119,6 +119,20 @@ struct WurdaDictionaryCoreTests {
 
         let carvedOnly = WordIndexBrowsing.sections(from: entries, filter: .carved, alphabet: .oldNorse)
         #expect(carvedOnly.flatMap(\.entries).map(\.id) == ["2", "3"])
+
+        #expect(WordIndexBrowsing.indexLetter(for: "ǿx", alphabet: .oldNorse) == "ø")
+        #expect(WordIndexBrowsing.indexLetter(for: "œx", alphabet: .oldNorse) == "ø")
+        #expect(WordIndexBrowsing.indexLetter(for: "öl", alphabet: .oldNorse) == "ǫ")
+        #expect(WordIndexBrowsing.indexLetter(for: "ǽvi", alphabet: .oldNorse) == "æ")
+        #expect(WordIndexBrowsing.indexLetter(for: "ár", alphabet: .oldNorse) == "á")
+        #expect(WordIndexBrowsing.indexLetter(for: "þing", alphabet: .oldNorse) == "þ")
+        #expect(WordIndexBrowsing.indexLetter(for: "ęr", alphabet: .oldNorse) == "e")
+        #expect(WordIndexBrowsing.indexLetter(for: "īss", alphabet: .oldNorse) == "i")
+        #expect(WordIndexBrowsing.indexLetter(for: "ᚠ", alphabet: .oldNorse) == "-")
+        #expect(WordIndexBrowsing.indexLetter(for: "ꝥ", alphabet: .oldNorse) == "-")
+        #expect(WordIndexBrowsing.indexLetter(for: "ꝧ", alphabet: .oldNorse) == "-")
+        #expect(!AlphabetConfig.oldNorse.letterOrder.contains("œ"))
+        #expect(!AlphabetConfig.oldNorse.letterOrder.contains("ǿ"))
     }
 
     @Test("FeaturedContent picks from attested pool or fixed list deterministically")
@@ -519,6 +533,54 @@ struct WurdaDictionaryCoreTests {
         #expect(InscriptionFilterHelper.availableCountries(in: [dr, ir]).count == 2)
         #expect(InscriptionFilterHelper.filteredInscriptions([dr, ir], query: "", selectedChipKey: "dr", selectedCountry: nil, config: cfg).map(\.id) == ["DR 42"])
         #expect(InscriptionFilterHelper.filteredInscriptions([dr, ir], query: "", selectedChipKey: "all", selectedCountry: "IE", config: cfg).map(\.id) == ["IR 1"])
+
+        let viking = InscriptionSummary(
+            id: "u-316",
+            signum: "U 316",
+            findPlace: InscriptionFindPlace(place: nil, parish: nil, district: nil, municipality: nil, country: "SE"),
+            objectTypeSv: nil,
+            objectTypeEn: nil,
+            dating: InscriptionDatingInfo(text: "", period: "viking", yearFrom: nil, yearTo: nil),
+            transliteration: "test",
+            runes: nil,
+            attestsCount: 0,
+            corpus: "viking-age"
+        )
+        let gotland = InscriptionSummary(
+            id: "g-1",
+            signum: "G 1",
+            findPlace: InscriptionFindPlace(place: nil, parish: nil, district: nil, municipality: nil, country: "SE"),
+            objectTypeSv: nil,
+            objectTypeEn: nil,
+            dating: InscriptionDatingInfo(text: "", period: "medieval", yearFrom: nil, yearTo: nil),
+            transliteration: "test",
+            runes: nil,
+            attestsCount: 0,
+            corpus: "gotland-medieval"
+        )
+        let corpusCfg = AppConfig(
+            appDisplayName: "Test",
+            languageName: "Test",
+            languageCode: "tst",
+            defaultPairingId: "tst.runes",
+            scriptName: "Test",
+            orthographyNote: "",
+            lexiconPackPrefixes: ["lex"],
+            inscriptionsPackPrefixes: ["ins"],
+            alphabetConfig: .oldNorse,
+            inscriptionFilterChips: [
+                AppConfig.InscriptionFilterChip(key: "viking-age", title: "Viking Age", corpusPrefix: "viking-age"),
+                AppConfig.InscriptionFilterChip(key: "gotland-medieval", title: "Gotland", corpusPrefix: "gotland-medieval"),
+            ],
+            wordOfTheDayStrategy: .fixedList([]),
+            carvedInRunes: [],
+            licencesSubtitle: "",
+            appLicenseSummary: "",
+            fontCredits: [],
+            appSourceURL: URL(string: "https://example.com")!
+        )
+        #expect(InscriptionFilterHelper.filteredInscriptions([viking, gotland], query: "", selectedChipKey: "viking-age", selectedCountry: nil, config: corpusCfg).map(\.signum) == ["U 316"])
+        #expect(InscriptionFilterHelper.filteredInscriptions([viking, gotland], query: "", selectedChipKey: "gotland-medieval", selectedCountry: nil, config: corpusCfg).map(\.signum) == ["G 1"])
         #expect(InscriptionFilterHelper.emptyStateMessage(query: "", hasActiveFilter: true) == "No inscriptions matched these filters.")
         #expect(InscriptionFilterHelper.emptyStateMessage(query: "xyz", hasActiveFilter: false) == "No inscriptions matched \u{201C}xyz\u{201D}.")
     }

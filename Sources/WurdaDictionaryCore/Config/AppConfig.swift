@@ -29,7 +29,7 @@ public enum DictionaryTab: String, CaseIterable, Identifiable, Sendable {
         case .words: return "book"
         case .runes: return "character.textbox"
         case .verse: return "text.alignleft"
-        case .inscriptions: return "oval.portrait"
+        case .inscriptions: return "scroll"
         case .saved: return "bookmark"
         case .more: return "ellipsis.circle"
         }
@@ -69,7 +69,7 @@ public enum DictionaryMacItem: String, CaseIterable, Identifiable, Sendable {
     public var defaultSystemImage: String {
         switch self {
         case .words: return "book"
-        case .inscriptions: return "oval.portrait"
+        case .inscriptions: return "scroll"
         case .wordOfTheDay: return "sun.max"
         case .carvedInRunes: return "oval.portrait"
         case .runes: return "character.textbox"
@@ -149,11 +149,17 @@ public struct AlphabetConfig: Sendable, Equatable {
         letterOrder: [
             "a", "á", "b", "c", "d", "ð", "e", "é", "f", "g", "h", "i", "í", "j", "k",
             "l", "m", "n", "o", "ó", "p", "q", "r", "s", "t", "u", "ú", "v", "w", "x",
-            "y", "ý", "z", "þ", "æ", "œ", "ø", "ǿ", "ǫ", "-",
+            "y", "ý", "z", "þ", "æ", "ø", "ǫ", "-",
         ],
-        foldMap: [:],
+        foldMap: [
+            "ö": "ǫ", "ǭ": "ǫ", "ǽ": "æ", "ǣ": "æ", "ǿ": "ø", "œ": "ø",
+            "ę": "e", "ī": "i", "ꝥ": "-", "ꝧ": "-",
+            "ᚠ": "-", "ᚢ": "-", "ᚦ": "-", "ᚬ": "-", "ᚭ": "-", "ᚱ": "-", "ᚴ": "-",
+            "ᛁ": "-", "ᛅ": "-", "ᛆ": "-", "ᛋ": "-", "ᛏ": "-", "ᛐ": "-", "ᛒ": "-",
+            "ᛘ": "-", "ᛚ": "-", "ᛦ": "-",
+        ],
         displayOverrides: [
-            "ð": "Ð", "þ": "Þ", "æ": "Æ", "œ": "Œ", "ø": "Ø", "ǿ": "Ǿ", "ǫ": "Ǫ", "-": "-",
+            "ð": "Ð", "þ": "Þ", "æ": "Æ", "ø": "Ø", "ǫ": "Ǫ", "-": "-",
         ]
     )
 }

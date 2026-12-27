@@ -7,20 +7,38 @@ import Wurda
 // apps can badge carved words without loading the full entry detail.
 
 private let asciiLetters: [String] = Array("abcdefghijklmnopqrstuvwxyz").map(String.init)
-private let nordicExtraLetters: [String] = [
-    "á", "ð", "é", "í", "ó", "ú", "ý", "þ", "æ", "œ", "ø", "ǿ", "ǫ",
-    "ā", "ē", "ī", "ō", "ū", "ą", "į", "ų", "ƕ",
+private let extraInitialPrefixes: [String] = [
+    "þ", "ø", "œ", "-",
+    "ʀ", "ꝥ", "ꝧ", "'",
+    "ᚠ", "ᚢ", "ᚦ", "ᚬ", "ᚭ", "ᚱ", "ᚴ", "ᛁ",
+    "ᛅ", "ᛆ", "ᛋ", "ᛏ", "ᛐ", "ᛒ", "ᛘ", "ᛚ", "ᛦ",
 ]
-private let initialPrefixes: [String] = asciiLetters + nordicExtraLetters + ["-"]
-private let childChars: [String] = asciiLetters + nordicExtraLetters + [" ", "-"]
+// Base ASCII letters, un-folded Nordic letters (ø, œ), and space.
+// Accented letters fold to base letters in the lexicon engine, so splitting on
+// them would never terminate.
+private let initialPrefixes: [String] = asciiLetters + ["þ", "ø", "œ", "-"]
+private let dataDrivenInitialPrefixes: [String] = asciiLetters + extraInitialPrefixes
+private let childChars: [String] = asciiLetters + ["ø", "œ", " "]
 
 private let pgmcLetterOrder: [String] =
     Array("abcdefghijklmnopqrst").map(String.init) + ["þ"] + Array("uvwxyz").map(String.init) + ["-"]
 private let dataDrivenLetterOrder: [String] = [
     "a", "á", "b", "c", "d", "ð", "e", "é", "f", "g", "h", "i", "í", "j", "k",
     "l", "m", "n", "o", "ó", "p", "q", "r", "s", "t", "u", "ú", "v", "w", "x",
-    "y", "ý", "z", "þ", "æ", "œ", "ø", "ǿ", "ǫ", "-",
+    "y", "ý", "z", "þ", "æ", "ø", "ǫ", "-",
 ]
+// Kept identical to AlphabetConfig.oldNorse.foldMap so generator sort order and
+// WordIndexBrowsing.indexLetter(for:alphabet:) always agree.
+private let dataDrivenFoldMap: [String: String] = [
+    "ö": "ǫ", "ǭ": "ǫ", "ǽ": "æ", "ǣ": "æ", "ǿ": "ø", "œ": "ø",
+    "ę": "e", "ī": "i", "ꝥ": "-", "ꝧ": "-",
+    "ᚠ": "-", "ᚢ": "-", "ᚦ": "-", "ᚬ": "-", "ᚭ": "-", "ᚱ": "-", "ᚴ": "-",
+    "ᛁ": "-", "ᛅ": "-", "ᛆ": "-", "ᛋ": "-", "ᛏ": "-", "ᛐ": "-", "ᛒ": "-",
+    "ᛘ": "-", "ᛚ": "-", "ᛦ": "-",
+]
+private let dataDrivenRankMap: [String: Int] = Dictionary(
+    uniqueKeysWithValues: dataDrivenLetterOrder.enumerated().map { ($1, $0) }
+)
 
 struct CollectedEntry {
     let id: String
@@ -93,6 +111,13 @@ private extension Unicode.GeneralCategory {
     }
 }
 
+private func isRuneOrSignLemma(_ lemma: String) -> Bool {
+    let trimmed = stripLeadingAsterisks(lemma)
+    guard let first = trimmed.unicodeScalars.first else { return false }
+    if first == "ꝥ" || first == "ꝧ" { return true }
+    return trimmed.unicodeScalars.contains { $0.value >= 0x16A0 && $0.value <= 0x16FF }
+}
+
 private func indexLetter(for lemma: String, mode: AlphabetMode) -> String {
     let cleaned = stripLeadingAsterisks(lemma)
     guard !cleaned.isEmpty, !cleaned.hasPrefix("-") else {
@@ -102,6 +127,12 @@ private func indexLetter(for lemma: String, mode: AlphabetMode) -> String {
     switch mode {
     case .dataDriven:
         let precomposed = first.precomposedStringWithCanonicalMapping
+        if let mapped = dataDrivenFoldMap[precomposed] {
+            return mapped
+        }
+        if isRuneOrSignLemma(precomposed) {
+            return "-"
+        }
         return precomposed.isEmpty ? "-" : precomposed
     case .pgmc:
         if first == "þ" { return "þ" }
@@ -120,11 +151,9 @@ private func sortKey(for lemma: String, mode: AlphabetMode) -> String {
     var out = ""
     switch mode {
     case .dataDriven:
-        let order = dataDrivenLetterOrder
-        let rankMap = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
         for ch in cleaned.lowercased() {
             let s = String(ch).precomposedStringWithCanonicalMapping
-            if let r = rankMap[s] {
+            if let r = dataDrivenRankMap[s] {
                 out += String(format: "%03d", r)
             } else {
                 out += s
@@ -152,6 +181,7 @@ struct CLIArgs {
     let primaryLanguage: String?
     let alphabetMode: AlphabetMode
     let includeCarvedField: Bool
+    let extraInitials: [String]
     let out: URL
 }
 
@@ -161,6 +191,7 @@ private func parseArgs() -> CLIArgs {
     var primaryLanguage: String?
     var alphabetMode: AlphabetMode = .pgmc
     var includeCarvedField = true
+    var extraInitials: [String] = []
     var out: String?
 
     var i = 1
@@ -185,6 +216,11 @@ private func parseArgs() -> CLIArgs {
             alphabetMode = mode
         case "--legacy-6-fields":
             includeCarvedField = false
+        case "--extra-initial":
+            i += 1
+            for ch in args[i] {
+                extraInitials.append(String(ch))
+            }
         case "--out":
             i += 1
             out = args[i]
@@ -206,6 +242,7 @@ private func parseArgs() -> CLIArgs {
         primaryLanguage: primaryLanguage,
         alphabetMode: alphabetMode,
         includeCarvedField: includeCarvedField,
+        extraInitials: extraInitials,
         out: URL(fileURLWithPath: out)
     )
 }
@@ -258,12 +295,31 @@ let inscriptionsRelease = info.inscriptionsPacks?.first?.dataVersion ?? info.ins
 let limit: Int = 100
 let maxDepth = 24
 var visited = Set<String>()
-var queue = initialPrefixes
+var queue = (cli.alphabetMode == .dataDriven ? dataDrivenInitialPrefixes : initialPrefixes) + cli.extraInitials
+var queueIndex = 0
 var entriesById: [String: CollectedEntry] = [:]
 var queries = 0
 
-while !queue.isEmpty {
-    let prefix = queue.removeFirst()
+// Build exact carved entry set from all loaded inscription packs because
+// `search()` may omit `label.inscriptions` for large multi-pack corpora.
+var carvedEntryIDs = Set<String>()
+if cli.includeCarvedField && !cli.inscriptions.isEmpty {
+    let insList = try engine.inscriptions()
+    for summary in insList.inscriptions {
+        guard summary.attestsCount > 0 else { continue }
+        if let detail = try? engine.inscription(summary.id) {
+            for token in detail.tokens {
+                for link in token.links {
+                    carvedEntryIDs.insert(link.entry)
+                }
+            }
+        }
+    }
+}
+
+while queueIndex < queue.count {
+    let prefix = queue[queueIndex]
+    queueIndex += 1
     if visited.contains(prefix) { continue }
     visited.insert(prefix)
 
@@ -289,7 +345,7 @@ while !queue.isEmpty {
                 wordClass: hit.class,
                 gloss: hit.glossPreview,
                 attested: hit.label.kind == .attested,
-                carved: !hit.label.inscriptions.isEmpty
+                carved: !hit.label.inscriptions.isEmpty || carvedEntryIDs.contains(hit.entryId)
             )
         }
     }
