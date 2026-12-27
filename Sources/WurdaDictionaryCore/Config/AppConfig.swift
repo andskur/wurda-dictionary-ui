@@ -355,7 +355,11 @@ public struct AppConfig: Sendable, Equatable {
 
     // Configurable interface text
     public let wordSearchPlaceholder: String
+    public let macWordsSearchPlaceholder: String
     public let inscriptionsSearchPlaceholder: String
+    public let macInscriptionsSearchPlaceholder: String
+    public let macWindowAutosaveName: String
+    public let macPreferredInscriptionSignum: String?
     public let runesWriteHintText: String
     public let runesReadExample: String
     public let showInscriptionCountryFilter: Bool
@@ -437,7 +441,11 @@ public struct AppConfig: Sendable, Equatable {
         inscriptionsSourceLinkTitle: String = "Rundata source",
         labelsGuideMenuSubtitle: String = "Attested, reconstructed, and what the asterisk means",
         wordSearchPlaceholder: String = "English, a word or one of its forms",
+        macWordsSearchPlaceholder: String = "Search words",
         inscriptionsSearchPlaceholder: String = "Search signum, place, object or runes",
+        macInscriptionsSearchPlaceholder: String = "Search inscriptions",
+        macWindowAutosaveName: String = "WurdaDictionaryMainWindow",
+        macPreferredInscriptionSignum: String? = "DR 12",
         runesWriteHintText: String? = nil,
         runesReadExample: String = "ᚺᛁᛚᛞᛁᛉ",
         showInscriptionCountryFilter: Bool = false,
@@ -514,7 +522,11 @@ public struct AppConfig: Sendable, Equatable {
         self.inscriptionsSourceLinkTitle = inscriptionsSourceLinkTitle
         self.labelsGuideMenuSubtitle = labelsGuideMenuSubtitle
         self.wordSearchPlaceholder = wordSearchPlaceholder
+        self.macWordsSearchPlaceholder = macWordsSearchPlaceholder
         self.inscriptionsSearchPlaceholder = inscriptionsSearchPlaceholder
+        self.macInscriptionsSearchPlaceholder = macInscriptionsSearchPlaceholder
+        self.macWindowAutosaveName = macWindowAutosaveName
+        self.macPreferredInscriptionSignum = macPreferredInscriptionSignum
         self.runesWriteHintText = runesWriteHintText ?? "Type a \(languageName) word or name. English is not turned into runes."
         self.runesReadExample = runesReadExample
         self.showInscriptionCountryFilter = showInscriptionCountryFilter

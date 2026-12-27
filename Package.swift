@@ -11,6 +11,8 @@ let package = Package(
     products: [
         .library(name: "WurdaDictionaryCore", targets: ["WurdaDictionaryCore"]),
         .library(name: "WurdaDictionaryIOS", targets: ["WurdaDictionaryIOS"]),
+        .library(name: "WurdaDictionaryMac", targets: ["WurdaDictionaryMac"]),
+        .library(name: "WurdaDictionaryWatch", targets: ["WurdaDictionaryWatch"]),
         .executable(name: "WordIndexGenerator", targets: ["WordIndexGenerator"]),
     ],
     dependencies: [
@@ -39,6 +41,29 @@ let package = Package(
             resources: [
                 .process("Resources"),
             ]
+        ),
+        .target(
+            name: "WurdaDictionaryMac",
+            dependencies: [
+                "WurdaDictionaryCore",
+                .product(name: "Wurda", package: "wurda-swift"),
+                .product(name: "WurdaDesign", package: "wurda-design"),
+                .product(name: "WurdaDesignUI", package: "wurda-design"),
+            ],
+            path: "Sources/WurdaDictionaryMac",
+            resources: [
+                .process("Resources"),
+            ]
+        ),
+        .target(
+            name: "WurdaDictionaryWatch",
+            dependencies: [
+                "WurdaDictionaryCore",
+                .product(name: "Wurda", package: "wurda-swift"),
+                .product(name: "WurdaDesign", package: "wurda-design"),
+                .product(name: "WurdaDesignUI", package: "wurda-design"),
+            ],
+            path: "Sources/WurdaDictionaryWatch"
         ),
         .executableTarget(
             name: "WordIndexGenerator",
