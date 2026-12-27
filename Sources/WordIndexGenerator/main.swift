@@ -181,6 +181,7 @@ struct CLIArgs {
     let primaryLanguage: String?
     let alphabetMode: AlphabetMode
     let includeCarvedField: Bool
+    let listInscriptionsOnly: Bool
     let extraInitials: [String]
     let out: URL
 }
@@ -191,6 +192,7 @@ private func parseArgs() -> CLIArgs {
     var primaryLanguage: String?
     var alphabetMode: AlphabetMode = .pgmc
     var includeCarvedField = true
+    var listInscriptionsOnly = false
     var extraInitials: [String] = []
     var out: String?
 
@@ -216,6 +218,8 @@ private func parseArgs() -> CLIArgs {
             alphabetMode = mode
         case "--legacy-6-fields":
             includeCarvedField = false
+        case "--list-inscriptions-only":
+            listInscriptionsOnly = true
         case "--extra-initial":
             i += 1
             for ch in args[i] {
@@ -232,7 +236,11 @@ private func parseArgs() -> CLIArgs {
     }
 
     guard !lexicons.isEmpty, let out else {
-        fputs("Usage: WordIndexGenerator --lexicon <wpk> [--lexicon <wpk>...] [--inscriptions <wpk>...] [--primary-language <code>] [--alphabet-mode pgmc|data-driven] [--legacy-6-fields] --out <json>\n", stderr)
+        fputs("Usage: WordIndexGenerator --lexicon <wpk> [--lexicon <wpk>...] [--inscriptions <wpk>...] [--primary-language <code>] [--alphabet-mode pgmc|data-driven] [--legacy-6-fields] [--list-inscriptions-only] --out <path|->\n", stderr)
+        exit(2)
+    }
+    if listInscriptionsOnly && inscriptions.isEmpty {
+        fputs("Usage: WordIndexGenerator --list-inscriptions-only --lexicon <wpk> [--lexicon <wpk>...] --inscriptions <wpk> [--inscriptions <wpk>...] --out <path|->\n", stderr)
         exit(2)
     }
 
@@ -242,6 +250,7 @@ private func parseArgs() -> CLIArgs {
         primaryLanguage: primaryLanguage,
         alphabetMode: alphabetMode,
         includeCarvedField: includeCarvedField,
+        listInscriptionsOnly: listInscriptionsOnly,
         extraInitials: extraInitials,
         out: URL(fileURLWithPath: out)
     )
@@ -254,6 +263,23 @@ private func sha256Hex(_ data: Data) -> String {
 let cli = parseArgs()
 
 let engine = try Wurda(lexicons: cli.lexicons, inscriptions: cli.inscriptions, verify: .signed)
+if cli.listInscriptionsOnly {
+    let insList = try engine.inscriptions()
+    let ids = Set(insList.inscriptions.map(\.id)).sorted()
+    let content = ids.joined(separator: "\n") + (ids.isEmpty ? "" : "\n")
+    if cli.out.path == "-" || cli.out.lastPathComponent == "-" {
+        FileHandle.standardOutput.write(Data(content.utf8))
+    } else {
+        let tmpURL = cli.out.appendingPathExtension("tmp.\(ProcessInfo.processInfo.processIdentifier)")
+        try Data(content.utf8).write(to: tmpURL, options: .atomic)
+        if FileManager.default.fileExists(atPath: cli.out.path) {
+            try FileManager.default.removeItem(at: cli.out)
+        }
+        try FileManager.default.moveItem(at: tmpURL, to: cli.out)
+        print("Wrote \(cli.out.path): \(ids.count) inscription IDs")
+    }
+    exit(0)
+}
 let info = try engine.info()
 
 let targetPackSummary: PackSummary?

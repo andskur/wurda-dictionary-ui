@@ -4,7 +4,7 @@ on:
   pull_request:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, photos]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -87,12 +87,36 @@ jobs:
             exit 1
           fi
 
+      - name: Check no prepared photo collections are committed
+        run: |
+          if git ls-files | grep -E '(^|/)(Photos/|photos\.json$)|\.(avif|webp)$'; then
+            echo "::error::Prepared photo files must never be committed." >&2
+            exit 1
+          fi
+
       - name: Check no language-specific branches exist in package sources
         run: |
           if git grep -nE 'language[[:space:]]*==|languageCode[[:space:]]*==' -- Sources/; then
             echo "::error::Shared package sources must not branch on language codes." >&2
             exit 1
           fi
+
+  photos-script-tests:
+    name: Photo Script Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Python dependencies and run photo script tests
+        run: |
+          python3 -m venv .build/photos-venv
+          .build/photos-venv/bin/pip install --quiet --upgrade pip
+          .build/photos-venv/bin/pip install --quiet -r scripts/requirements-photos.txt
+          .build/photos-venv/bin/python -m unittest -v scripts/test_prepare_photos.py
 
   swift-build-and-test:
     name: Swift Package Build and Tests

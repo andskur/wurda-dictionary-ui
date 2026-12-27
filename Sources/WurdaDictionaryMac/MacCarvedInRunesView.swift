@@ -332,7 +332,7 @@ public struct MacCarvedInRunesView: View {
             InscriptionPageView(
                 appState: appState,
                 idOrSignum: id,
-                maxWidth: 920,
+                maxWidth: 1060,
                 onOpenWord: { next in
                     macModel.carvedHistory.open(.word(next))
                 },

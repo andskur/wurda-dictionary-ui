@@ -201,6 +201,36 @@ public struct AppConfig: Sendable, Equatable {
         }
     }
 
+    public struct PhotosCredit: Sendable, Equatable {
+        public struct SourceLink: Sendable, Equatable, Identifiable {
+            public var id: String { url.absoluteString }
+            public let name: String
+            public let url: URL
+
+            public init(name: String, url: URL) {
+                self.name = name
+                self.url = url
+            }
+        }
+
+        public let summary: String
+        public let collectionTitle: String
+        public let collectionURL: URL
+        public let sources: [SourceLink]
+
+        public init(
+            summary: String,
+            collectionTitle: String = "Inscription photo collection",
+            collectionURL: URL,
+            sources: [SourceLink]
+        ) {
+            self.summary = summary
+            self.collectionTitle = collectionTitle
+            self.collectionURL = collectionURL
+            self.sources = sources
+        }
+    }
+
     public struct FeaturedCarvedItem: Identifiable, Sendable, Equatable {
         public var id: String { entryId }
         public let entryId: String
@@ -289,6 +319,7 @@ public struct AppConfig: Sendable, Equatable {
 
     // Packs and index
     public let packsSubdirectory: String
+    public let photosSubdirectory: String?
     public let lexiconPackPrefixes: [String]
     public let inscriptionsPackPrefixes: [String]
     public let wordIndexResourceName: String
@@ -334,6 +365,7 @@ public struct AppConfig: Sendable, Equatable {
     public let wiktionaryLicenseName: String
     public let inscriptionsLicenseName: String
     public let additionalDictionaryCredits: [DictionaryCredit]
+    public let photosCredit: PhotosCredit?
     public let appLicenseSummary: String
     public let fontCredits: [FontCredit]
 
@@ -391,6 +423,7 @@ public struct AppConfig: Sendable, Equatable {
         orthographyNote: String,
         customRunicFontByScriptId: [String: String] = [:],
         packsSubdirectory: String = "Packs",
+        photosSubdirectory: String? = nil,
         lexiconPackPrefixes: [String],
         inscriptionsPackPrefixes: [String],
         wordIndexResourceName: String = "word-index",
@@ -426,6 +459,7 @@ public struct AppConfig: Sendable, Equatable {
         wiktionaryLicenseName: String = "CC BY-SA 4.0",
         inscriptionsLicenseName: String = "ODbL 1.0",
         additionalDictionaryCredits: [DictionaryCredit] = [],
+        photosCredit: PhotosCredit? = nil,
         appLicenseSummary: String,
         fontCredits: [FontCredit],
         externalWebBaseURL: URL = URL(string: "https://app.wurda.net")!,
@@ -476,6 +510,7 @@ public struct AppConfig: Sendable, Equatable {
         self.orthographyNote = orthographyNote
         self.customRunicFontByScriptId = customRunicFontByScriptId
         self.packsSubdirectory = packsSubdirectory
+        self.photosSubdirectory = photosSubdirectory
         self.lexiconPackPrefixes = lexiconPackPrefixes
         self.inscriptionsPackPrefixes = inscriptionsPackPrefixes
         self.wordIndexResourceName = wordIndexResourceName
@@ -507,6 +542,7 @@ public struct AppConfig: Sendable, Equatable {
         self.wiktionaryLicenseName = wiktionaryLicenseName
         self.inscriptionsLicenseName = inscriptionsLicenseName
         self.additionalDictionaryCredits = additionalDictionaryCredits
+        self.photosCredit = photosCredit
         self.appLicenseSummary = appLicenseSummary
         self.fontCredits = fontCredits
         self.externalWebBaseURL = externalWebBaseURL
