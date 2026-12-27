@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    name: Hygiene Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install actionlint
+        run: |
+          curl -fsSLO https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
+          echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  actionlint_1.7.7_linux_amd64.tar.gz" | sha256sum -c -
+          tar -xzf actionlint_1.7.7_linux_amd64.tar.gz actionlint
+          sudo mv actionlint /usr/local/bin/actionlint
+          rm actionlint_1.7.7_linux_amd64.tar.gz
+
+      - name: Validate workflows
+        run: |
+          actionlint
+          if grep -rn '@''main' .github; then
+            echo "ERROR: mutable branch ref found under .github" >&2
+            exit 1
+          fi
+
+      - name: Check for tracker ids
+        run: |
+          # Split pattern with '' so this file does not match itself.
+          tracker_pattern='\bS''F-[0-9]+\b'
+          if git grep -nIE "$tracker_pattern" -- .; then
+            echo "::error::Tracked files contain tracker ids. Remove them before merging." >&2
+            exit 1
+          fi
+
+      - name: Check for personal names
+        run: |
+          # Split pattern with '' so this file does not match itself.
+          # Only LICENSE and PrivacyPolicy.md are exempt from this check.
+          name_pattern='\bAndre''w\b|\bAndre''y\b|\bSkurlato''v\b'
+          if git grep -nIE "$name_pattern" -- . ':!LICENSE' ':!PrivacyPolicy.md'; then
+            echo "::error::Tracked files contain personal names outside LICENSE and PrivacyPolicy.md. Remove them before merging." >&2
+            exit 1
+          fi
+
+      - name: Check no signing team ids or local paths are committed
+        run: |
+          # Split patterns with '' so this file does not match itself.
+          team_pattern='DEVELOPMENT_''TEAM[[:space:]]*=[[:space:]]*[^;[:space:]]+'
+          if git grep -nIE "$team_pattern" -- .; then
+            echo "::error::Tracked files contain a hardcoded signing team id. Pass it on the command line instead." >&2
+            exit 1
+          fi
+          path_pattern='/User''s/'
+          if git grep -nIE "$path_pattern" -- .; then
+            echo "::error::Tracked files contain local filesystem paths. Remove them before merging." >&2
+            exit 1
+          fi
+
+      - name: Check no xcuserdata files are committed
+        run: |
+          if git ls-files | grep -E 'xcuserdata/'; then
+            echo "::error::Xcode user state files (xcuserdata/) must never be committed." >&2
+            exit 1
+          fi
+
+      - name: Check no packs or word index are committed
+        run: |
+          if git ls-files | grep -E '(\.wpk(\.minisig)?$|word-index\.json$)'; then
+            echo "::error::Data packs and generated word-index.json must never be committed." >&2
+            exit 1
+          fi
