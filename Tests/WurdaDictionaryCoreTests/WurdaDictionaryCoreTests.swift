@@ -651,6 +651,7 @@ struct WurdaDictionaryCoreTests {
         #expect(AppFormatting.sourceDisplayLabel(SourceInfo(kind: "work", work: "zoega-1910", locator: "1910")) == "Zoëga (1910)")
         #expect(AppFormatting.sourceDisplayLabel(SourceInfo(kind: "work", work: "pipping-1905", locator: "p. 46")) == "Pipping (1905-1907)")
         #expect(AppFormatting.sourceDisplayLabel(SourceInfo(kind: "work", work: "clark-hall-1916")) == "Clark Hall (1916)")
+        #expect(AppFormatting.sourceDisplayLabel(SourceInfo(kind: "work", work: "pgd")) == "Proto-Germanic Dictionary (app data)")
         #expect(AppFormatting.sourceDisplayLabel(SourceInfo(kind: "wiktionary", page: "konungr")) == "Wiktionary")
     }
 

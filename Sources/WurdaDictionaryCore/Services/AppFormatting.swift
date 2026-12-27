@@ -273,6 +273,7 @@ public enum AppFormatting {
         "pipping (1905–1907)": "Pipping (1905-1907)",
         "clark-hall-1916": "Clark Hall (1916)",
         "clark hall (1916)": "Clark Hall (1916)",
+        "pgd": "Proto-Germanic Dictionary (app data)",
     ]
 
     public static func sourceDisplayLabel(_ source: SourceInfo) -> String {
