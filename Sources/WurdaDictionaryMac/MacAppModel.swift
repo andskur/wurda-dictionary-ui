@@ -314,11 +314,13 @@ public final class MacAppModel {
     }
 
     public func requestExportSavedData() {
+        guard availableItems.contains(.savedWords) else { return }
         selectedSection = .savedWords
         requestExportNonce += 1
     }
 
     public func requestImportSavedData() {
+        guard availableItems.contains(.savedWords) else { return }
         selectedSection = .savedWords
         requestImportNonce += 1
     }
@@ -332,7 +334,7 @@ public final class MacAppModel {
     }
 
     public func compareCurrentWord() {
-        guard isViewingWord, let detail = activeWordDetail else { return }
+        guard availableItems.contains(.compare), isViewingWord, let detail = activeWordDetail else { return }
         addToCompareQueue(detail.id)
         selectedSection = .compare
     }

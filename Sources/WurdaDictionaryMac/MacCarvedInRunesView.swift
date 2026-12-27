@@ -384,7 +384,10 @@ public struct MacCarvedInRunesView: View {
         do {
             let result = try await engine.inscriptions()
             allInscriptions = result.inscriptions
-            let pool = filteredInscriptions.isEmpty ? result.inscriptions : filteredInscriptions
+            let hasFilterConfig = !appState.config.inscriptionFilterChips.isEmpty || appState.config.showInscriptionCountryFilter
+            let pool = hasFilterConfig
+                ? (filteredInscriptions.isEmpty ? result.inscriptions : filteredInscriptions)
+                : result.inscriptions
             let preferred: InscriptionSummary? = {
                 if let signum = appState.config.macPreferredInscriptionSignum,
                    let match = pool.first(where: { $0.signum == signum }) {

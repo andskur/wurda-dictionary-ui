@@ -140,7 +140,7 @@ struct WatchSearchView: View {
                             query: current,
                             language: secondaryCode,
                             mode: .auto,
-                            limit: 15,
+                            limit: 20,
                             typos: true,
                             attestedOnly: false
                         )) {

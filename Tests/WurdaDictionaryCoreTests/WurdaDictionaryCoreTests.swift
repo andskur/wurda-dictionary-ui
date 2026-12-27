@@ -550,4 +550,13 @@ struct WurdaDictionaryCoreTests {
         #expect(MoreMenuVisibility.showInscriptions(config: onCfg) == false)
         #expect(MoreMenuVisibility.showVerse(config: onCfg) == true)
     }
+
+    @Test("AppConfig macOS defaults preserve Proto-Germanic 2.1.0 values")
+    func appConfigMacDefaultsMatchPGD() {
+        let cfg = Self.makeSampleConfig()
+        #expect(cfg.macWordsSearchPlaceholder == "Search words")
+        #expect(cfg.macInscriptionsSearchPlaceholder == "Search inscriptions")
+        #expect(cfg.macWindowAutosaveName == "ProtoGermanicDictionaryMainWindow")
+        #expect(cfg.macPreferredInscriptionSignum == "DR 12")
+    }
 }

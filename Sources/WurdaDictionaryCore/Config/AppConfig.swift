@@ -444,7 +444,7 @@ public struct AppConfig: Sendable, Equatable {
         macWordsSearchPlaceholder: String = "Search words",
         inscriptionsSearchPlaceholder: String = "Search signum, place, object or runes",
         macInscriptionsSearchPlaceholder: String = "Search inscriptions",
-        macWindowAutosaveName: String = "WurdaDictionaryMainWindow",
+        macWindowAutosaveName: String = "ProtoGermanicDictionaryMainWindow",
         macPreferredInscriptionSignum: String? = "DR 12",
         runesWriteHintText: String? = nil,
         runesReadExample: String = "ᚺᛁᛚᛞᛁᛉ",

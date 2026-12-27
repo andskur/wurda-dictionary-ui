@@ -82,5 +82,14 @@ let package = Package(
             ],
             path: "Tests/WurdaDictionaryCoreTests"
         ),
+        .testTarget(
+            name: "WurdaDictionaryMacTests",
+            dependencies: [
+                "WurdaDictionaryCore",
+                "WurdaDictionaryMac",
+                .product(name: "WurdaDesign", package: "wurda-design"),
+            ],
+            path: "Tests/WurdaDictionaryMacTests"
+        ),
     ]
 )
