@@ -238,6 +238,11 @@ struct WurdaDictionaryCoreTests {
         #expect(reloaded == original)
 
         let state = AppState(config: Self.makeSampleConfig(), savedDataURL: nil, syncStateURL: nil)
+        #expect(state.catalog == nil)
+        #expect(state.config.runesReadExample.isEmpty)
+        #expect(state.config.showInscriptionCountryFilter == false)
+        #expect(state.config.nameBuilderFallbackSignum == "DR 12")
+        #expect(state.config.nameBuilderFallbackText.contains("Hlewagastiz"))
         #expect(state.savedWords.isEmpty)
         state.toggleSaved("gem-pro/wulfaz-1")
         #expect(state.isSaved("gem-pro/wulfaz-1"))

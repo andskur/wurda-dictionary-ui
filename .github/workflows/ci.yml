@@ -124,6 +124,13 @@ jobs:
             -destination "generic/platform=iOS" \
             -derivedDataPath .build/dd-ios
 
+      - name: Build WurdaDictionaryIOS (generic iOS)
+        run: |
+          xcodebuild build \
+            -scheme WurdaDictionaryIOS \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath .build/dd-ios
+
       - name: Build WurdaDictionaryCore (generic watchOS)
         run: |
           xcodebuild build \

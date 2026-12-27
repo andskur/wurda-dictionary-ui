@@ -315,6 +315,10 @@ public struct AppConfig: Sendable, Equatable {
     public let wordSearchPlaceholder: String
     public let inscriptionsSearchPlaceholder: String
     public let runesWriteHintText: String
+    public let runesReadExample: String
+    public let showInscriptionCountryFilter: Bool
+    public let nameBuilderFallbackSignum: String
+    public let nameBuilderFallbackText: String
     public let savedWordsPrivacyNotePhone: String
     public let savedWordsPrivacyNoteOther: String
     public let attestedLabelExplanation: String
@@ -387,6 +391,10 @@ public struct AppConfig: Sendable, Equatable {
         wordSearchPlaceholder: String = "English, a word or one of its forms",
         inscriptionsSearchPlaceholder: String = "Place, number or words",
         runesWriteHintText: String? = nil,
+        runesReadExample: String = "",
+        showInscriptionCountryFilter: Bool = false,
+        nameBuilderFallbackSignum: String = "DR 12",
+        nameBuilderFallbackText: String = "hlewa- \u{201C}fame\u{201D} + -gastiz \u{201C}stranger, guest\u{201D} gives Hlewagastiz, on the Gallehus horn (DR 12).",
         savedWordsPrivacyNotePhone: String = "Saved words stay on your iPhone and Apple Watch. There is no account.",
         savedWordsPrivacyNoteOther: String = "Saved words stay on this device. There is no account.",
         attestedLabelExplanation: String? = nil,
@@ -454,6 +462,10 @@ public struct AppConfig: Sendable, Equatable {
         self.wordSearchPlaceholder = wordSearchPlaceholder
         self.inscriptionsSearchPlaceholder = inscriptionsSearchPlaceholder
         self.runesWriteHintText = runesWriteHintText ?? "Type a \(languageName) word or name. English is not turned into runes."
+        self.runesReadExample = runesReadExample
+        self.showInscriptionCountryFilter = showInscriptionCountryFilter
+        self.nameBuilderFallbackSignum = nameBuilderFallbackSignum
+        self.nameBuilderFallbackText = nameBuilderFallbackText
         self.savedWordsPrivacyNotePhone = savedWordsPrivacyNotePhone
         self.savedWordsPrivacyNoteOther = savedWordsPrivacyNoteOther
         self.attestedLabelExplanation = attestedLabelExplanation ?? "The word is matched to a real early runic carving in the bundled inscriptions pack. Only headword runes that match a carving of the whole word are marked attested."
