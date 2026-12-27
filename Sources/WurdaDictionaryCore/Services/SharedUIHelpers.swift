@@ -174,7 +174,7 @@ public enum InscriptionFilterHelper {
         }
 
         return inscriptions.filter { item in
-            if let prefix, !prefix.isEmpty, !item.signum.hasPrefix(prefix) {
+            if let prefix, !prefix.isEmpty, item.corpus != prefix, !item.signum.hasPrefix(prefix) {
                 return false
             }
             if let country = selectedCountry, item.findPlace.country != country {

@@ -519,6 +519,54 @@ struct WurdaDictionaryCoreTests {
         #expect(InscriptionFilterHelper.availableCountries(in: [dr, ir]).count == 2)
         #expect(InscriptionFilterHelper.filteredInscriptions([dr, ir], query: "", selectedChipKey: "dr", selectedCountry: nil, config: cfg).map(\.id) == ["DR 42"])
         #expect(InscriptionFilterHelper.filteredInscriptions([dr, ir], query: "", selectedChipKey: "all", selectedCountry: "IE", config: cfg).map(\.id) == ["IR 1"])
+
+        let viking = InscriptionSummary(
+            id: "u-316",
+            signum: "U 316",
+            findPlace: InscriptionFindPlace(place: nil, parish: nil, district: nil, municipality: nil, country: "SE"),
+            objectTypeSv: nil,
+            objectTypeEn: nil,
+            dating: InscriptionDatingInfo(text: "", period: "viking", yearFrom: nil, yearTo: nil),
+            transliteration: "test",
+            runes: nil,
+            attestsCount: 0,
+            corpus: "viking-age"
+        )
+        let gotland = InscriptionSummary(
+            id: "g-1",
+            signum: "G 1",
+            findPlace: InscriptionFindPlace(place: nil, parish: nil, district: nil, municipality: nil, country: "SE"),
+            objectTypeSv: nil,
+            objectTypeEn: nil,
+            dating: InscriptionDatingInfo(text: "", period: "medieval", yearFrom: nil, yearTo: nil),
+            transliteration: "test",
+            runes: nil,
+            attestsCount: 0,
+            corpus: "gotland-medieval"
+        )
+        let corpusCfg = AppConfig(
+            appDisplayName: "Test",
+            languageName: "Test",
+            languageCode: "tst",
+            defaultPairingId: "tst.runes",
+            scriptName: "Test",
+            orthographyNote: "",
+            lexiconPackPrefixes: ["lex"],
+            inscriptionsPackPrefixes: ["ins"],
+            alphabetConfig: .oldNorse,
+            inscriptionFilterChips: [
+                AppConfig.InscriptionFilterChip(key: "viking-age", title: "Viking Age", corpusPrefix: "viking-age"),
+                AppConfig.InscriptionFilterChip(key: "gotland-medieval", title: "Gotland", corpusPrefix: "gotland-medieval"),
+            ],
+            wordOfTheDayStrategy: .fixedList([]),
+            carvedInRunes: [],
+            licencesSubtitle: "",
+            appLicenseSummary: "",
+            fontCredits: [],
+            appSourceURL: URL(string: "https://example.com")!
+        )
+        #expect(InscriptionFilterHelper.filteredInscriptions([viking, gotland], query: "", selectedChipKey: "viking-age", selectedCountry: nil, config: corpusCfg).map(\.signum) == ["U 316"])
+        #expect(InscriptionFilterHelper.filteredInscriptions([viking, gotland], query: "", selectedChipKey: "gotland-medieval", selectedCountry: nil, config: corpusCfg).map(\.signum) == ["G 1"])
         #expect(InscriptionFilterHelper.emptyStateMessage(query: "", hasActiveFilter: true) == "No inscriptions matched these filters.")
         #expect(InscriptionFilterHelper.emptyStateMessage(query: "xyz", hasActiveFilter: false) == "No inscriptions matched \u{201C}xyz\u{201D}.")
     }
