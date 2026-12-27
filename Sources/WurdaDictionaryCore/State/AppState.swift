@@ -17,6 +17,7 @@ public final class AppState {
     public private(set) var engine: EngineService?
     public private(set) var wordIndex: WordIndex?
     public private(set) var wordIndexByID: [String: WordIndex.Entry] = [:]
+    public private(set) var photoSummary: InscriptionPhotoSummary?
     public var catalog: Catalog? {
         if case .ready(let metadata) = phase {
             return metadata.catalog
@@ -30,6 +31,8 @@ public final class AppState {
     public var onSavedWordsSyncStateChanged: (@MainActor (SavedWordsSyncState) -> Void)?
 
     private var didRunStartup = false
+    private var photoLoadTask: Task<InscriptionPhotoStore, Never>?
+    private var photoStore: InscriptionPhotoStore?
     private let onBeforeFirstLoad: (@MainActor () -> Void)?
     private let savedDataURL: URL?
     private let syncStateURL: URL?
@@ -202,10 +205,54 @@ public final class AppState {
         await loadPacks()
     }
 
+    /// Resolves photo content for an inscription ID after the single background
+    /// `photos.json` load finishes. Never throws or blocks startup pack readiness.
+    public func photosContent(for inscriptionID: String) async -> InscriptionPhotoContent {
+        if let photoStore {
+            return await photoStore.content(for: inscriptionID)
+        }
+        if let task = photoLoadTask {
+            let store = await task.value
+            photoStore = store
+            photoSummary = store.summary
+            return await store.content(for: inscriptionID)
+        }
+        guard config.photosSubdirectory != nil else {
+            return .none
+        }
+        let store = await startPhotoLoadIfNeeded().value
+        photoStore = store
+        photoSummary = store.summary
+        return await store.content(for: inscriptionID)
+    }
+
+    @discardableResult
+    private func startPhotoLoadIfNeeded() -> Task<InscriptionPhotoStore, Never> {
+        if let existing = photoLoadTask {
+            return existing
+        }
+        let subdirectory = config.photosSubdirectory
+        let activeBundle = bundle
+        let task = Task.detached(priority: .utility) {
+            InscriptionPhotoStore.loadFromBundle(subdirectory: subdirectory, bundle: activeBundle)
+        }
+        photoLoadTask = task
+        Task { @MainActor [weak self] in
+            let store = await task.value
+            guard let self else { return }
+            self.photoStore = store
+            self.photoSummary = store.summary
+        }
+        return task
+    }
+
     /// Retries pack verification and loading off the main thread.
     public func loadPacks() async {
         phase = .loading
         onBeforeFirstLoad?()
+        if config.photosSubdirectory != nil {
+            startPhotoLoadIfNeeded()
+        }
 
         let activeConfig = config
         let activeBundle = bundle

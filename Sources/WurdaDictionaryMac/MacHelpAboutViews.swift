@@ -7,10 +7,12 @@ import WurdaDictionaryCore
 public struct MacAboutWindowView: View {
     let config: AppConfig
     let metadata: LoadedPackMetadata?
+    let photoSummary: InscriptionPhotoSummary?
 
-    public init(config: AppConfig, metadata: LoadedPackMetadata?) {
+    public init(config: AppConfig, metadata: LoadedPackMetadata?, photoSummary: InscriptionPhotoSummary? = nil) {
         self.config = config
         self.metadata = metadata
+        self.photoSummary = photoSummary
     }
 
     private var appVersion: String {
@@ -51,6 +53,12 @@ public struct MacAboutWindowView: View {
                             .font(WurdaTypography.body)
                             .foregroundStyle(WurdaColor.textPrimary)
                             .wurdaSelectableText()
+                        if let photoSummary, photoSummary.photoCount > 0 {
+                            Text("Inscription photos: \(photoSummary.version) (\(AppFormatting.formatCount(photoSummary.photoCount)) photos)")
+                                .font(WurdaTypography.body)
+                                .foregroundStyle(WurdaColor.textPrimary)
+                                .wurdaSelectableText()
+                        }
                         Text("Engine: \(metadata.wurdaVersion)")
                             .font(WurdaTypography.small)
                             .foregroundStyle(WurdaColor.textSecondary)
@@ -123,16 +131,23 @@ public struct MacLabelsGuideWindowView: View {
 public struct MacDataLicencesWindowView: View {
     let config: AppConfig
     let metadata: LoadedPackMetadata?
+    let photoSummary: InscriptionPhotoSummary?
 
-    public init(config: AppConfig, metadata: LoadedPackMetadata?) {
+    public init(config: AppConfig, metadata: LoadedPackMetadata?, photoSummary: InscriptionPhotoSummary? = nil) {
         self.config = config
         self.metadata = metadata
+        self.photoSummary = photoSummary
     }
 
     public var body: some View {
         if let metadata {
-            DataLicencesContentView(config: config, metadata: metadata, maxWidth: 720)
-                .frame(minWidth: 520, minHeight: 500)
+            DataLicencesContentView(
+                config: config,
+                metadata: metadata,
+                photoSummary: photoSummary,
+                maxWidth: 720
+            )
+            .frame(minWidth: 520, minHeight: 500)
         } else {
             Text("Dictionary data is still loading.")
                 .font(WurdaTypography.body)

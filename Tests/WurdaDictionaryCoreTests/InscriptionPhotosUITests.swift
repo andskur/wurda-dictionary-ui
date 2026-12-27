@@ -1,0 +1,309 @@
+import Foundation
+import Testing
+import Wurda
+@testable import WurdaDictionaryCore
+
+#if !os(watchOS)
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
+#endif
+
+@Suite("InscriptionPhotosUI")
+struct InscriptionPhotosUITests {
+    private func makeTempFolder() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wurda-ui-photos-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func writeJSON(_ object: String, to folder: URL) throws {
+        try Data(object.utf8).write(to: folder.appendingPathComponent("photos.json"))
+    }
+
+    private func makeFixtureCollection(in folder: URL) throws -> InscriptionPhotos {
+        let files = ["dr-42-1.webp", "n-kj72-1.webp", "n-kj72-2.webp", "n-kj72-3.webp", "dr-12-1.webp", "dr-draw-1.webp"]
+        for name in files {
+            try Data([0x01, 0x02]).write(to: folder.appendingPathComponent(name))
+        }
+
+        let json = """
+        {
+          "format_version": 1,
+          "version": "2026.12.25-5",
+          "counts": {"photos": 6, "inscriptions_with_photos": 4, "links": 1},
+          "inscriptions": {
+            "dr-42": {
+              "signum": "DR 42",
+              "photos": [{
+                "file": "dr-42-1.webp", "remote_url": null, "width": 600, "height": 800,
+                "bytes": 2, "sha256": "00", "kind": "photo", "caption": "Jelling 2",
+                "creator": "Photographer One", "institution": "Nationalmuseet",
+                "licence": "CC BY-SA 4.0", "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+                "source_name": "National Museum of Denmark", "source_url": "https://samlinger.natmus.dk/do/asset/1",
+                "changes": "resized", "also_shows": []
+              }],
+              "link": null
+            },
+            "n-kj72": {
+              "signum": "N KJ72",
+              "photos": [
+                {
+                  "file": "n-kj72-1.webp", "remote_url": null, "width": 750, "height": 1000,
+                  "bytes": 2, "sha256": "01", "kind": "photo", "caption": "Tune I",
+                  "creator": "Creator A", "institution": null,
+                  "licence": "CC BY-SA 2.5", "licence_url": "https://creativecommons.org/licenses/by-sa/2.5/",
+                  "source_name": "Wikimedia Commons", "source_url": "https://commons.wikimedia.org/wiki/File:1.JPG",
+                  "changes": "resized", "also_shows": []
+                },
+                {
+                  "file": "n-kj72-2.webp", "remote_url": null, "width": 750, "height": 1000,
+                  "bytes": 2, "sha256": "02", "kind": "photo", "caption": "Tune II",
+                  "creator": "Creator A", "institution": null,
+                  "licence": "CC BY-SA 2.5", "licence_url": "https://creativecommons.org/licenses/by-sa/2.5/",
+                  "source_name": "Wikimedia Commons", "source_url": "https://commons.wikimedia.org/wiki/File:2.JPG",
+                  "changes": "resized", "also_shows": []
+                },
+                {
+                  "file": "n-kj72-3.webp", "remote_url": null, "width": 750, "height": 1000,
+                  "bytes": 2, "sha256": "03", "kind": "photo", "caption": "Tune detail",
+                  "creator": "Creator A", "institution": null,
+                  "licence": "CC BY-SA 2.5", "licence_url": "https://creativecommons.org/licenses/by-sa/2.5/",
+                  "source_name": "Wikimedia Commons", "source_url": "https://commons.wikimedia.org/wiki/File:3.JPG",
+                  "changes": "resized", "also_shows": ["N KJ73"]
+                }
+              ],
+              "link": null
+            },
+            "dr-12": {
+              "signum": "DR 12",
+              "photos": [{
+                "file": "dr-12-1.webp", "remote_url": null, "width": 1000, "height": 667,
+                "bytes": 2, "sha256": "04", "kind": "copy", "caption": "Horn copy",
+                "creator": "Photographer Two", "institution": "Nationalmuseet",
+                "licence": "CC BY-SA 4.0", "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+                "source_name": "National Museum of Denmark", "source_url": "https://samlinger.natmus.dk/do/asset/14770",
+                "changes": "resized", "also_shows": []
+              }],
+              "link": null
+            },
+            "dr-draw": {
+              "signum": "DR 126",
+              "photos": [{
+                "file": "dr-draw-1.webp", "remote_url": null, "width": 573, "height": 800,
+                "bytes": 2, "sha256": "05", "kind": "drawing", "caption": "Drawing",
+                "creator": null, "institution": null,
+                "licence": "Public Domain Mark 1.0", "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+                "source_name": "National Museum of Denmark", "source_url": "https://samlinger.natmus.dk/do/asset/99",
+                "changes": "cropped and resized", "also_shows": []
+              }],
+              "link": null
+            },
+            "og-136": {
+              "signum": "Ög 136",
+              "photos": [],
+              "link": {"label": "Swedish National Heritage Board", "url": "https://pub.raa.se/dokumentation/84b1b47e"}
+            },
+            "u-933": {
+              "signum": "U 933",
+              "photos": [{
+                "file": null,
+                "remote_url": "https://upload.wikimedia.org/wikipedia/commons/1/13/U933.jpg",
+                "width": 231, "height": 435, "bytes": 0, "sha256": null,
+                "kind": "photo", "caption": "U933", "creator": "Contributor",
+                "institution": null, "licence": "CC BY-SA 3.0",
+                "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+                "source_name": "Wikimedia Commons",
+                "source_url": "https://commons.wikimedia.org/wiki/File:U933.jpg",
+                "changes": "unchanged", "also_shows": []
+              }],
+              "link": null
+            },
+            "missing-file": {
+              "signum": "X 1",
+              "photos": [{
+                "file": "does-not-exist.webp", "remote_url": null, "width": 600, "height": 600,
+                "bytes": 2, "sha256": "06", "kind": "photo", "caption": null,
+                "creator": "Creator M", "institution": null,
+                "licence": "CC0 1.0", "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+                "source_name": "Wikimedia Commons", "source_url": "https://commons.wikimedia.org/wiki/File:Missing.jpg",
+                "changes": "resized", "also_shows": []
+              }],
+              "link": null
+            }
+          }
+        }
+        """
+        try writeJSON(json, to: folder)
+        return try InscriptionPhotos(folder: folder)
+    }
+
+    @Test("Resolves by InscriptionResult.id for single, multiple, link-only, remote-only, missing file, and none")
+    func resolveCases() throws {
+        let folder = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let collection = try makeFixtureCollection(in: folder)
+
+        // One photo (DR 42)
+        if case .photos(let one) = InscriptionPhotoResolver.resolve(inscriptionID: "dr-42", in: collection) {
+            #expect(one.count == 1)
+            #expect(one[0].fileURL.lastPathComponent == "dr-42-1.webp")
+        } else {
+            Issue.record("Expected 1 photo for dr-42")
+        }
+
+        // Three photos (N KJ72)
+        if case .photos(let three) = InscriptionPhotoResolver.resolve(inscriptionID: "n-kj72", in: collection) {
+            #expect(three.count == 3)
+            #expect(three.map(\.id) == ["n-kj72-1.webp", "n-kj72-2.webp", "n-kj72-3.webp"])
+        } else {
+            Issue.record("Expected 3 photos for n-kj72")
+        }
+
+        // Link only (Ög 136)
+        if case .linkOnly(let link) = InscriptionPhotoResolver.resolve(inscriptionID: "og-136", in: collection) {
+            #expect(link.label == "Swedish National Heritage Board")
+            #expect(link.url.absoluteString == "https://pub.raa.se/dokumentation/84b1b47e")
+        } else {
+            Issue.record("Expected linkOnly for og-136")
+        }
+
+        // Wikimedia-only remote photo (U 933) must NOT return .photos or expose remote_url
+        if case .linkOnly(let link) = InscriptionPhotoResolver.resolve(inscriptionID: "u-933", in: collection) {
+            #expect(link.label == "Wikimedia Commons")
+            #expect(link.url.absoluteString == "https://commons.wikimedia.org/wiki/File:U933.jpg")
+        } else {
+            Issue.record("Expected linkOnly with sourceURL for remote-only u-933")
+        }
+
+        // Missing file on disk resolves to .none gracefully
+        #expect(InscriptionPhotoResolver.resolve(inscriptionID: "missing-file", in: collection) == .none)
+
+        // Unlisted / medieval inscription resolves to .none
+        #expect(InscriptionPhotoResolver.resolve(inscriptionID: "g-1", in: collection) == .none)
+
+        // Lookup is strictly by ID, not signum
+        #expect(InscriptionPhotoResolver.resolve(inscriptionID: "DR 42", in: collection) == .none)
+    }
+
+    @Test("Missing or broken Photos folder returns empty store without throwing")
+    func missingOrBrokenFolder() async throws {
+        let missing = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wurda-missing-\(UUID().uuidString)", isDirectory: true)
+        let missingStore = InscriptionPhotoStore.loadFromFolder(missing)
+        #expect(missingStore.summary == nil)
+        #expect(await missingStore.content(for: "dr-42") == .none)
+
+        let broken = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: broken) }
+        try Data("not-json".utf8).write(to: broken.appendingPathComponent("photos.json"))
+        let brokenStore = InscriptionPhotoStore.loadFromFolder(broken)
+        #expect(brokenStore.summary == nil)
+        #expect(await brokenStore.content(for: "dr-42") == .none)
+    }
+
+    @Test("Store computes accurate summary counts from local files only")
+    func storeSummaryCounts() async throws {
+        let folder = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        _ = try makeFixtureCollection(in: folder)
+
+        let store = InscriptionPhotoStore.loadFromFolder(folder)
+        let summary = try #require(store.summary)
+        #expect(summary.version == "2026.12.25-5")
+        #expect(summary.photoCount == 6)
+        #expect(summary.inscriptionsWithPhotosCount == 4)
+        #expect(summary.linksOnlyCount == 1)
+        #expect(summary.licences == ["CC BY-SA 2.5", "CC BY-SA 4.0", "Public Domain Mark 1.0"])
+        if case .photos(let list) = await store.content(for: "dr-42") {
+            #expect(list.count == 1)
+        } else {
+            Issue.record("Expected loaded store to resolve dr-42")
+        }
+    }
+
+    @Test("Every caption includes licence link, source link, kind labels, and also_shows")
+    func captionAndAccessibilityFormatting() throws {
+        let folder = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let collection = try makeFixtureCollection(in: folder)
+
+        let copyPhoto = try #require(collection.photos(for: "dr-12").first)
+        let copyCaption = InscriptionPhotoCaptionBuilder.caption(for: copyPhoto)
+        let copyText = String(copyCaption.characters)
+        #expect(copyText.contains("Modern copy."))
+        #expect(copyText.contains(copyPhoto.credit))
+        #expect(copyText.contains("Open at source"))
+        let copyLinks = copyCaption.runs.compactMap(\.link)
+        #expect(copyLinks.contains(copyPhoto.licenceURL))
+        #expect(copyLinks.contains(copyPhoto.sourceURL))
+        #expect(
+            InscriptionPhotoCaptionBuilder.accessibilityLabel(signum: "DR 12", photo: copyPhoto)
+                .contains("Photo of a modern copy of DR 12")
+        )
+
+        let drawingPhoto = try #require(collection.photos(for: "dr-draw").first)
+        let drawingCaption = InscriptionPhotoCaptionBuilder.caption(for: drawingPhoto)
+        let drawingText = String(drawingCaption.characters)
+        #expect(drawingText.contains("Drawing:"))
+        #expect(drawingText.contains("cropped and resized"))
+        let drawingLinks = drawingCaption.runs.compactMap(\.link)
+        #expect(drawingLinks.contains(drawingPhoto.licenceURL))
+        #expect(drawingLinks.contains(drawingPhoto.sourceURL))
+        #expect(
+            InscriptionPhotoCaptionBuilder.accessibilityLabel(signum: "DR 126", photo: drawingPhoto)
+                .contains("Drawing of DR 126")
+        )
+
+        let alsoShowsPhoto = try #require(collection.photos(for: "n-kj72").last)
+        let alsoCaption = InscriptionPhotoCaptionBuilder.caption(for: alsoShowsPhoto)
+        let alsoText = String(alsoCaption.characters)
+        #expect(alsoText.contains("The picture also shows N KJ73."))
+        let alsoA11y = InscriptionPhotoCaptionBuilder.accessibilityLabel(
+            signum: "N KJ72",
+            photo: alsoShowsPhoto,
+            index: 2,
+            total: 3
+        )
+        #expect(alsoA11y.contains("3 of 3"))
+        #expect(alsoA11y.contains("N KJ73"))
+    }
+
+    #if !os(watchOS)
+    @Test("Image cache downsamples image to requested pixel bound")
+    func imageCacheDownsamples() async throws {
+        let folder = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fileURL = folder.appendingPathComponent("sample.png")
+
+        let width = 800
+        let height = 400
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let ctx = try #require(CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.setFillColor(red: 0.4, green: 0.3, blue: 0.2, alpha: 1.0)
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let image = try #require(ctx.makeImage())
+        let dest = try #require(CGImageDestinationCreateWithURL(
+            fileURL as CFURL,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        ))
+        CGImageDestinationAddImage(dest, image, nil)
+        #expect(CGImageDestinationFinalize(dest))
+
+        let cache = InscriptionPhotoImageCache(countLimit: 4, totalCostLimitBytes: 4 * 1024 * 1024)
+        let decoded = try #require(await cache.image(for: fileURL, maxPixelSize: 256))
+        #expect(max(decoded.width, decoded.height) <= 256)
+    }
+    #endif
+}

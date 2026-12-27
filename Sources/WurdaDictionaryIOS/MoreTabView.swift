@@ -350,7 +350,12 @@ public struct MoreTabView: View {
         case .labels:
             LabelsGuideView(config: appState.config, isSplitDetailRoot: true)
         case .licences:
-            DataLicencesView(config: appState.config, metadata: metadata, isSplitDetailRoot: true)
+            DataLicencesView(
+                config: appState.config,
+                metadata: metadata,
+                photoSummary: appState.photoSummary,
+                isSplitDetailRoot: true
+            )
         case nil:
             ProgressView("Opening dictionary...")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -395,7 +400,7 @@ public struct MoreTabView: View {
                 case .labels:
                     LabelsGuideView(config: appState.config)
                 case .licences:
-                    DataLicencesView(config: appState.config, metadata: metadata)
+                    DataLicencesView(config: appState.config, metadata: metadata, photoSummary: appState.photoSummary)
                 case .word(let id):
                     WordDetailView(appState: appState, entryIDOrLemma: id)
                 case .inscription(let id):
@@ -425,7 +430,7 @@ public struct MoreTabView: View {
                 case .labels:
                     LabelsGuideView(config: appState.config)
                 case .licences:
-                    DataLicencesView(config: appState.config, metadata: metadata)
+                    DataLicencesView(config: appState.config, metadata: metadata, photoSummary: appState.photoSummary)
                 }
             }
             .navigationDestination(for: InscriptionRoute.self) { route in

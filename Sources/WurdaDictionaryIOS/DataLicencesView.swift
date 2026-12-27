@@ -7,11 +7,18 @@ import WurdaDictionaryCore
 public struct DataLicencesView: View {
     let config: AppConfig
     let metadata: LoadedPackMetadata
+    let photoSummary: InscriptionPhotoSummary?
     private let isSplitDetailRoot: Bool
 
-    public init(config: AppConfig, metadata: LoadedPackMetadata, isSplitDetailRoot: Bool = false) {
+    public init(
+        config: AppConfig,
+        metadata: LoadedPackMetadata,
+        photoSummary: InscriptionPhotoSummary? = nil,
+        isSplitDetailRoot: Bool = false
+    ) {
         self.config = config
         self.metadata = metadata
+        self.photoSummary = photoSummary
         self.isSplitDetailRoot = isSplitDetailRoot
     }
 
@@ -21,6 +28,7 @@ public struct DataLicencesView: View {
                 DataLicencesContentView(
                     config: config,
                     metadata: metadata,
+                    photoSummary: photoSummary,
                     maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 840 : 700,
                     headerTitle: "Data and licences"
                 )
@@ -30,6 +38,7 @@ public struct DataLicencesView: View {
                 DataLicencesContentView(
                     config: config,
                     metadata: metadata,
+                    photoSummary: photoSummary,
                     maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 840 : 700
                 )
                 .background(WurdaColor.bgPage.ignoresSafeArea())
