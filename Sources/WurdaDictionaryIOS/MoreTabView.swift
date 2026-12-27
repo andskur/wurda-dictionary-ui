@@ -704,7 +704,7 @@ public struct MoreTabView: View {
     }
 
     private func wordOfTheDayCard(_ detail: EntryDetail) -> some View {
-        let firstGloss = detail.senses.first?.glosses.first?.text ?? ""
+        let firstGloss = AppFormatting.primaryGlossText(from: detail.senses)
         return SectionCard(title: "Word of the day") {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: WurdaSpace.s2) {

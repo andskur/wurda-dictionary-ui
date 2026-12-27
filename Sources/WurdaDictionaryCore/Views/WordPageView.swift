@@ -55,7 +55,8 @@ public struct WordPageView: View {
                 let hasRunes = detail.runes.map { !$0.text.isEmpty } ?? false
                 let hasForms = paradigmData.map { !$0.isEmpty } ?? false
                 let hasNoTable = detail.noTableReason.map { !$0.isEmpty } ?? false
-                return hasRunes || hasForms || hasNoTable
+                let hasGroupedMeanings = appState.config.showGroupedMeaningsCard && !AppFormatting.groupSensesBySource(detail.senses).isEmpty
+                return hasRunes || hasForms || hasNoTable || hasGroupedMeanings
             }()
             let useTwoColumns = WordPageLayout.usesTwoColumns(
                 availableWidth: proxy.size.width,
@@ -144,7 +145,7 @@ public struct WordPageView: View {
             config: appState.config
         )
         let status = AppFormatting.attestationStatus(for: detail.label)
-        let primaryGloss = detail.senses.first?.glosses.first?.text ?? ""
+        let primaryGloss = AppFormatting.primaryGlossText(from: detail.senses)
         let groupedSenses = AppFormatting.groupSensesBySource(detail.senses)
 
         VStack(alignment: .leading, spacing: WurdaSpace.s2) {
@@ -171,7 +172,7 @@ public struct WordPageView: View {
                     .wurdaSelectableText()
             }
 
-            if !appState.config.showGroupedMeaningsCard || groupedSenses.count <= 1 {
+            if !appState.config.showGroupedMeaningsCard || groupedSenses.isEmpty {
                 meaningsBlock(detail)
                     .padding(.top, 2)
             }
@@ -181,7 +182,7 @@ public struct WordPageView: View {
         HStack(alignment: .top, spacing: WurdaSpace.s4) {
             // Left column: Multi-source Meanings (when enabled), Runes, Regional, and Forms
             VStack(alignment: .leading, spacing: WurdaSpace.s4) {
-                if appState.config.showGroupedMeaningsCard && groupedSenses.count > 1 {
+                if appState.config.showGroupedMeaningsCard && !groupedSenses.isEmpty {
                     groupedMeaningsCard(groupedSenses)
                 }
 
@@ -243,7 +244,7 @@ public struct WordPageView: View {
             lemma: detail.lemma,
             config: appState.config
         )
-        let primaryGloss = detail.senses.first?.glosses.first?.text ?? ""
+        let primaryGloss = AppFormatting.primaryGlossText(from: detail.senses)
         let groupedSenses = AppFormatting.groupSensesBySource(detail.senses)
 
         // 1. Headword and label
@@ -266,7 +267,7 @@ public struct WordPageView: View {
         }
 
         // 2. Meaning(s)
-        if appState.config.showGroupedMeaningsCard && groupedSenses.count > 1 {
+        if appState.config.showGroupedMeaningsCard && !groupedSenses.isEmpty {
             groupedMeaningsCard(groupedSenses)
         } else {
             meaningsBlock(detail)
@@ -347,16 +348,18 @@ public struct WordPageView: View {
     }
 
     private func meaningsBlock(_ detail: EntryDetail) -> some View {
-        VStack(alignment: .leading, spacing: WurdaSpace.s1) {
-            ForEach(Array(detail.senses.enumerated()), id: \.element.id) { idx, sense in
-                let glossText = sense.glosses.map(\.text).joined(separator: "; ")
-                if !glossText.isEmpty {
-                    Text(detail.senses.count > 1 ? "\(idx + 1). \(glossText)" : glossText)
-                        .font(WurdaTypography.body)
-                        .foregroundStyle(WurdaColor.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .wurdaSelectableText()
-                }
+        let englishSenses: [(id: String, text: String)] = detail.senses.compactMap { sense in
+            let glossText = AppFormatting.senseGlossText(from: sense)
+            guard !glossText.isEmpty else { return nil }
+            return (id: sense.id, text: glossText)
+        }
+        return VStack(alignment: .leading, spacing: WurdaSpace.s1) {
+            ForEach(Array(englishSenses.enumerated()), id: \.element.id) { idx, sense in
+                Text(englishSenses.count > 1 ? "\(idx + 1). \(sense.text)" : sense.text)
+                    .font(WurdaTypography.body)
+                    .foregroundStyle(WurdaColor.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .wurdaSelectableText()
             }
         }
     }
@@ -767,20 +770,24 @@ public struct WordPageView: View {
                     }
                 }
 
-                if let src = detail.sources.first {
-                    VStack(alignment: .leading, spacing: WurdaSpace.s1) {
-                        let pageLabel = src.page ?? detail.lemma
-                        Text("Source: Wiktionary, \(pageLabel), \(appState.config.wiktionaryLicenseName).")
-                            .font(WurdaTypography.small)
-                            .foregroundStyle(WurdaColor.textMuted)
-                            .fixedSize(horizontal: false, vertical: true)
+                let attributions = AppFormatting.entrySourceAttributions(for: detail, config: appState.config)
+                if !attributions.isEmpty {
+                    VStack(alignment: .leading, spacing: WurdaSpace.s2) {
+                        ForEach(attributions) { item in
+                            VStack(alignment: .leading, spacing: WurdaSpace.s1) {
+                                Text(item.lineText)
+                                    .font(WurdaTypography.small)
+                                    .foregroundStyle(WurdaColor.textMuted)
+                                    .fixedSize(horizontal: false, vertical: true)
 
-                        if let urlString = src.url, let url = URL(string: urlString) {
-                            Link("View on Wiktionary", destination: url)
-                                .font(WurdaTypography.small.weight(.semibold))
-                                .foregroundStyle(accent.accent)
-                                .frame(minHeight: WurdaLayout.minTouchTarget, alignment: .leading)
-                                .wurdaPointerHover()
+                                if let linkTitle = item.linkTitle, let url = item.url {
+                                    Link(linkTitle, destination: url)
+                                        .font(WurdaTypography.small.weight(.semibold))
+                                        .foregroundStyle(accent.accent)
+                                        .frame(minHeight: WurdaLayout.minTouchTarget, alignment: .leading)
+                                        .wurdaPointerHover()
+                                }
+                            }
                         }
                     }
                 }

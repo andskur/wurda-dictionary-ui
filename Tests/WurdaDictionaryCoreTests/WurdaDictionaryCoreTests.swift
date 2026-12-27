@@ -621,4 +621,185 @@ struct WurdaDictionaryCoreTests {
         #expect(cfg.macWindowAutosaveName == "ProtoGermanicDictionaryMainWindow")
         #expect(cfg.macPreferredInscriptionSignum == "DR 12")
     }
+
+    private static func makeEntryDetail(
+        id: String,
+        language: String,
+        lemma: String,
+        sources: [SourceInfo],
+        senses: [SenseItem]
+    ) -> EntryDetail {
+        EntryDetail(
+            id: id,
+            language: language,
+            lemma: lemma,
+            pos: "noun",
+            affix: nil,
+            gender: "m",
+            class: nil,
+            senses: senses,
+            sources: sources,
+            review: ReviewInfo(status: "imported", by: nil, date: nil),
+            etymology: EntryEtymology(text: nil, links: [], descendants: []),
+            runes: nil,
+            label: Label(kind: .attested, inscriptions: [], checkedAgainst: nil)
+        )
+    }
+
+    @Test("sourceDisplayLabel maps known work IDs to display names")
+    func sourceDisplayLabelKnownWorks() {
+        #expect(AppFormatting.sourceDisplayLabel(SourceInfo(kind: "work", work: "zoega-1910", locator: "1910")) == "Zoëga (1910)")
+        #expect(AppFormatting.sourceDisplayLabel(SourceInfo(kind: "work", work: "pipping-1905", locator: "p. 46")) == "Pipping (1905-1907)")
+        #expect(AppFormatting.sourceDisplayLabel(SourceInfo(kind: "work", work: "clark-hall-1916")) == "Clark Hall (1916)")
+        #expect(AppFormatting.sourceDisplayLabel(SourceInfo(kind: "wiktionary", page: "konungr")) == "Wiktionary")
+    }
+
+    @Test("entrySourceAttributions credits each real source once and restricts Wiktionary licence")
+    func entrySourceAttributionsForRealEntryShapes() {
+        let cfg = Self.makeSampleConfig(languageCode: "non", treatXAsAffixOnlyWithHyphen: true, alphabet: .oldNorse)
+        let pgmcCfg = Self.makeSampleConfig()
+        let review = ReviewInfo(status: "imported", by: nil, date: nil)
+
+        // húskarl: two duplicate zoega-1910 entries -> single Zoëga (1910) attribution, no Wiktionary
+        let huskarl = Self.makeEntryDetail(
+            id: "non/huskarl-1",
+            language: "non",
+            lemma: "húskarl",
+            sources: [
+                SourceInfo(kind: "work", work: "zoega-1910", locator: "1910"),
+                SourceInfo(kind: "work", work: "zoega-1910", locator: "1910 (compound last part: non/karl-1)"),
+            ],
+            senses: [
+                SenseItem(id: "s1", glosses: [GlossItem(lang: "en", text: "house-carle, manservant", source: SourceInfo(kind: "work", work: "zoega-1910"), review: review)], tags: ["zoega-1910"]),
+            ]
+        )
+        let huskarlAttr = AppFormatting.entrySourceAttributions(for: huskarl, config: cfg)
+        #expect(huskarlAttr.count == 1)
+        #expect(huskarlAttr[0].isWiktionary == false)
+        #expect(huskarlAttr[0].displayName == "Zoëga (1910)")
+        #expect(huskarlAttr[0].lineText == "Source: Zoëga (1910).")
+        #expect(huskarlAttr[0].linkTitle == nil)
+        #expect(huskarlAttr[0].url == nil)
+
+        // konungr: wiktionary + zoega-1910 -> two attributions, link only on Wiktionary
+        let konungr = Self.makeEntryDetail(
+            id: "non/konungr-1",
+            language: "non",
+            lemma: "konungr",
+            sources: [
+                SourceInfo(kind: "wiktionary", page: "konungr", url: "https://en.wiktionary.org/wiki/konungr"),
+                SourceInfo(kind: "work", work: "zoega-1910", locator: "1910"),
+            ],
+            senses: [
+                SenseItem(id: "s1", glosses: [GlossItem(lang: "en", text: "a king", source: SourceInfo(kind: "wiktionary", page: "konungr"), review: review)], tags: ["masculine"]),
+                SenseItem(id: "s2", glosses: [GlossItem(lang: "en", text: "king.", source: SourceInfo(kind: "work", work: "zoega-1910"), review: review)], tags: ["zoega-1910"]),
+            ]
+        )
+        let konungrAttr = AppFormatting.entrySourceAttributions(for: konungr, config: cfg)
+        #expect(konungrAttr.count == 2)
+        #expect(konungrAttr[0].isWiktionary == true)
+        #expect(konungrAttr[0].lineText == "Source: Wiktionary, konungr, CC BY-SA 4.0.")
+        #expect(konungrAttr[0].linkTitle == "View on Wiktionary")
+        #expect(konungrAttr[0].url?.absoluteString == "https://en.wiktionary.org/wiki/konungr")
+        #expect(konungrAttr[1].isWiktionary == false)
+        #expect(konungrAttr[1].displayName == "Zoëga (1910)")
+        #expect(konungrAttr[1].lineText == "Source: Zoëga (1910).")
+        #expect(konungrAttr[1].linkTitle == nil)
+        #expect(konungrAttr[1].url == nil)
+
+        // cunungr: pipping-1905 only -> Pipping (1905-1907), no Wiktionary
+        let cunungr = Self.makeEntryDetail(
+            id: "gmq-ogt/cunungr-1",
+            language: "gmq-ogt",
+            lemma: "cunungr",
+            sources: [SourceInfo(kind: "work", work: "pipping-1905", locator: "p. 46")],
+            senses: [
+                SenseItem(id: "s1", glosses: [
+                    GlossItem(lang: "en", text: "king", source: SourceInfo(kind: "work", work: "pipping-1905"), review: review),
+                    GlossItem(lang: "sv", text: "konung", source: SourceInfo(kind: "work", work: "pipping-1905"), review: review),
+                ], tags: []),
+            ]
+        )
+        let cunungrAttr = AppFormatting.entrySourceAttributions(for: cunungr, config: cfg)
+        #expect(cunungrAttr.count == 1)
+        #expect(cunungrAttr[0].isWiktionary == false)
+        #expect(cunungrAttr[0].displayName == "Pipping (1905-1907)")
+        #expect(cunungrAttr[0].lineText == "Source: Pipping (1905-1907).")
+        #expect(cunungrAttr[0].linkTitle == nil)
+        #expect(cunungrAttr[0].url == nil)
+
+        // Proto-Germanic hurną stays identical
+        let hurna = Self.makeEntryDetail(
+            id: "gem-pro/hurna-1",
+            language: "gem-pro",
+            lemma: "hurną",
+            sources: [SourceInfo(kind: "wiktionary", page: "Reconstruction:Proto-Germanic/hurną", url: "https://en.wiktionary.org/wiki/Reconstruction:Proto-Germanic/hurn%C4%85")],
+            senses: []
+        )
+        let hurnaAttr = AppFormatting.entrySourceAttributions(for: hurna, config: pgmcCfg)
+        #expect(hurnaAttr.count == 1)
+        #expect(hurnaAttr[0].isWiktionary == true)
+        #expect(hurnaAttr[0].lineText == "Source: Wiktionary, Reconstruction:Proto-Germanic/hurną, CC BY-SA 4.0.")
+        #expect(hurnaAttr[0].linkTitle == "View on Wiktionary")
+    }
+
+    @Test("Gloss helpers filter to English only and group single-source entries by display label")
+    func englishOnlyGlossesAndSingleSourceGrouping() {
+        let review = ReviewInfo(status: "imported", by: nil, date: nil)
+        let pipping = SourceInfo(kind: "work", work: "pipping-1905", locator: "p. 46")
+        let zoega = SourceInfo(kind: "work", work: "zoega-1910", locator: "1910")
+
+        let cunungr = Self.makeEntryDetail(
+            id: "gmq-ogt/cunungr-1",
+            language: "gmq-ogt",
+            lemma: "cunungr",
+            sources: [pipping],
+            senses: [
+                SenseItem(id: "s1", glosses: [
+                    GlossItem(lang: "en", text: "king", source: pipping, review: review),
+                    GlossItem(lang: "sv", text: "konung", source: pipping, review: review),
+                ], tags: []),
+            ]
+        )
+
+        #expect(AppFormatting.englishGlosses(in: cunungr.senses[0].glosses).map(\.text) == ["king"])
+        #expect(AppFormatting.senseGlossText(from: cunungr.senses[0]) == "king")
+        #expect(AppFormatting.primaryGlossText(from: cunungr.senses) == "king")
+        #expect(AppFormatting.primarySenseGlossText(from: cunungr.senses) == "king")
+        #expect(AppFormatting.compareMeaning(for: cunungr, fallback: "king; konung") == "king")
+
+        let cunungrGroups = AppFormatting.groupSensesBySource(cunungr.senses)
+        #expect(cunungrGroups.count == 1)
+        #expect(cunungrGroups[0].label == "Pipping (1905-1907)")
+        #expect(cunungrGroups[0].glosses == ["king"])
+
+        let abbadis = Self.makeEntryDetail(
+            id: "non/abbadis-1",
+            language: "non",
+            lemma: "abbadis",
+            sources: [zoega],
+            senses: [
+                SenseItem(id: "s1", glosses: [
+                    GlossItem(lang: "en", text: "abbess.", source: zoega, review: review),
+                ], tags: ["zoega-1910"]),
+            ]
+        )
+        let abbadisGroups = AppFormatting.groupSensesBySource(abbadis.senses)
+        #expect(abbadisGroups.count == 1)
+        #expect(abbadisGroups[0].label == "Zoëga (1910)")
+        #expect(abbadisGroups[0].glosses == ["abbess."])
+    }
+
+    @Test("Old Norse alphabet places Ǫ́ right after Ǫ and before -")
+    func oldNorseAlphabetOrderForQAcute() {
+        let entries = [
+            WordIndex.Entry(id: "1", lemma: "ǫnd", pos: "noun", wordClass: nil, gloss: "breath", attested: true, carved: false),
+            WordIndex.Entry(id: "2", lemma: "ǫ\u{0301}ss", pos: "noun", wordClass: nil, gloss: "god", attested: true, carved: false),
+            WordIndex.Entry(id: "3", lemma: "-leikr", pos: "x", wordClass: nil, gloss: "-ness", attested: true, carved: false),
+        ]
+        let sections = WordIndexBrowsing.sections(from: entries, filter: .all, alphabet: .oldNorse)
+        #expect(sections.map(\.displayTitle) == ["Ǫ", "Ǫ\u{0301}", "-"])
+        #expect(AlphabetConfig.protoGermanic.letterOrder.last == "-")
+        #expect(!AlphabetConfig.protoGermanic.letterOrder.contains("ǫ\u{0301}"))
+    }
 }

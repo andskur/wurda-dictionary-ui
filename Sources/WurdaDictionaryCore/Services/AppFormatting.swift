@@ -180,7 +180,7 @@ public enum AppFormatting {
         return cls
     }
 
-    /// Groups an entry's glosses by dictionary source, preserving first-seen order.
+    /// Groups an entry's English glosses by dictionary source, preserving first-seen order.
     public struct GlossSourceGroup: Identifiable, Sendable, Equatable {
         public var id: String { label }
         public let label: String
@@ -188,11 +188,62 @@ public enum AppFormatting {
         public let glosses: [String]
     }
 
+    public struct EntrySourceAttribution: Identifiable, Sendable, Equatable {
+        public let id: String
+        public let isWiktionary: Bool
+        public let displayName: String
+        public let lineText: String
+        public let linkTitle: String?
+        public let url: URL?
+    }
+
+    public static func englishGlosses(in glosses: [GlossItem]) -> [GlossItem] {
+        glosses.filter { gloss in
+            gloss.lang.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "en"
+                && !gloss.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    public static func senseGlossText(from sense: SenseItem) -> String {
+        englishGlosses(in: sense.glosses)
+            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .joined(separator: "; ")
+    }
+
+    public static func primaryGlossText(from senses: [SenseItem]) -> String {
+        for sense in senses {
+            if let first = englishGlosses(in: sense.glosses).first {
+                return first.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return ""
+    }
+
+    public static func primarySenseGlossText(from senses: [SenseItem]) -> String {
+        for sense in senses {
+            let text = senseGlossText(from: sense)
+            if !text.isEmpty {
+                return text
+            }
+        }
+        return ""
+    }
+
+    public static func compareMeaning(for detail: EntryDetail?, fallback: String) -> String {
+        if let detail {
+            let english = primarySenseGlossText(from: detail.senses)
+            if !english.isEmpty {
+                return english
+            }
+        }
+        return fallback
+    }
+
     public static func groupSensesBySource(_ senses: [SenseItem]) -> [GlossSourceGroup] {
         var order: [String] = []
         var byKey: [String: (source: SourceInfo, glosses: [String])] = [:]
         for sense in senses {
-            for gloss in sense.glosses {
+            for gloss in englishGlosses(in: sense.glosses) {
                 let text = gloss.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { continue }
                 let label = sourceDisplayLabel(gloss.source)
@@ -211,18 +262,111 @@ public enum AppFormatting {
         }
     }
 
+    private static let knownWorkDisplayLabels: [String: String] = [
+        "enwiktionary": "Wiktionary",
+        "zoega-1910": "Zoëga (1910)",
+        "zoega (1910)": "Zoëga (1910)",
+        "zoëga (1910)": "Zoëga (1910)",
+        "pipping-1905": "Pipping (1905-1907)",
+        "pipping-1905-1907": "Pipping (1905-1907)",
+        "pipping (1905-1907)": "Pipping (1905-1907)",
+        "pipping (1905–1907)": "Pipping (1905-1907)",
+        "clark-hall-1916": "Clark Hall (1916)",
+        "clark hall (1916)": "Clark Hall (1916)",
+    ]
+
     public static func sourceDisplayLabel(_ source: SourceInfo) -> String {
-        if let citation = source.citation, !citation.isEmpty {
-            return citation
+        if let rawWork = source.work?.trimmingCharacters(in: .whitespacesAndNewlines), !rawWork.isEmpty {
+            if let mapped = knownWorkDisplayLabels[rawWork.lowercased()] {
+                return mapped
+            }
         }
-        if let work = source.work, !work.isEmpty {
-            return work
+        if let rawCitation = source.citation?.trimmingCharacters(in: .whitespacesAndNewlines), !rawCitation.isEmpty {
+            if let mapped = knownWorkDisplayLabels[rawCitation.lowercased()] {
+                return mapped
+            }
+            return rawCitation
         }
-        switch source.kind.lowercased() {
+        if let rawWork = source.work?.trimmingCharacters(in: .whitespacesAndNewlines), !rawWork.isEmpty {
+            return rawWork
+        }
+        switch source.kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "wiktionary":
             return "Wiktionary"
         default:
             return source.kind.capitalized
+        }
+    }
+
+    public static func entrySourceAttributions(
+        for detail: EntryDetail,
+        config: AppConfig
+    ) -> [EntrySourceAttribution] {
+        let rawSources = detail.sources.isEmpty
+            ? detail.senses.flatMap(\.glosses).map(\.source)
+            : detail.sources
+        var order: [String] = []
+        var byKey: [String: SourceInfo] = [:]
+
+        for source in rawSources {
+            let kind = source.kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let work = source.work?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+            let isWiktionary = kind == "wiktionary" || work == "enwiktionary"
+            let key: String
+            if isWiktionary {
+                key = "wiktionary"
+            } else {
+                let labelKey = sourceDisplayLabel(source).lowercased()
+                key = "\(kind)::\(work.isEmpty ? labelKey : work)"
+            }
+
+            if let existing = byKey[key] {
+                if isWiktionary {
+                    let hasBetterURL = (existing.url?.isEmpty ?? true) && !(source.url?.isEmpty ?? true)
+                    let hasBetterPage = (existing.page?.isEmpty ?? true) && !(source.page?.isEmpty ?? true)
+                    if hasBetterURL || hasBetterPage {
+                        byKey[key] = SourceInfo(
+                            kind: existing.kind,
+                            page: hasBetterPage ? source.page : existing.page,
+                            url: hasBetterURL ? source.url : existing.url,
+                            dumpDate: existing.dumpDate ?? source.dumpDate,
+                            work: existing.work ?? source.work,
+                            locator: existing.locator ?? source.locator,
+                            citation: existing.citation ?? source.citation,
+                            inscription: existing.inscription ?? source.inscription
+                        )
+                    }
+                }
+            } else {
+                order.append(key)
+                byKey[key] = source
+            }
+        }
+
+        return order.compactMap { key -> EntrySourceAttribution? in
+            guard let source = byKey[key] else { return nil }
+            if key == "wiktionary" {
+                let pageLabel = (source.page?.isEmpty == false ? source.page : nil) ?? detail.lemma
+                let url = source.url.flatMap { URL(string: $0) }
+                return EntrySourceAttribution(
+                    id: key,
+                    isWiktionary: true,
+                    displayName: "Wiktionary",
+                    lineText: "Source: Wiktionary, \(pageLabel), \(config.wiktionaryLicenseName).",
+                    linkTitle: url != nil ? "View on Wiktionary" : nil,
+                    url: url
+                )
+            } else {
+                let label = sourceDisplayLabel(source)
+                return EntrySourceAttribution(
+                    id: key,
+                    isWiktionary: false,
+                    displayName: label,
+                    lineText: "Source: \(label).",
+                    linkTitle: nil,
+                    url: nil
+                )
+            }
         }
     }
 

@@ -83,7 +83,8 @@ struct WatchTodayView: View {
     private func todayWordCard(entry: WordIndex.Entry, detail: EntryDetail?) -> some View {
         let attested = detail.map { $0.label.kind == .attested } ?? entry.attested
         let lemmaText = AppFormatting.displayLemma(detail?.lemma ?? entry.lemma, attested: attested)
-        let gloss = detail?.senses.first?.glosses.first?.text ?? entry.gloss
+        let detailGloss = detail.map { AppFormatting.primaryGlossText(from: $0.senses) } ?? ""
+        let gloss = detailGloss.isEmpty ? entry.gloss : detailGloss
         let classLine = AppFormatting.humanClassLine(
             pos: detail?.pos ?? entry.pos,
             gender: detail?.gender,

@@ -11,6 +11,7 @@ public struct MacCompareView: View {
 
     @Environment(\.wurdaAccent) private var accent
     @State private var payload: ComparePayload?
+    @State private var englishMeaningsByID: [String: String] = [:]
     @State private var errorMessage: String?
     @State private var isLoading = false
     @State private var showAddSheet = false
@@ -119,7 +120,7 @@ public struct MacCompareView: View {
 
         let rows: [(String, (CompareWord) -> String, Bool, CGFloat)] = [
             ("Runes", { $0.runes ?? "\u{2013}" }, true, 48),
-            ("Meaning", { $0.meaning }, false, 52),
+            ("Meaning", { englishMeaningsByID[$0.entryId] ?? $0.meaning }, false, 52),
             ("Class", { AppFormatting.humanClassLine(pos: $0.pos, gender: $0.gender?.rawValue, wordClass: $0.class, config: appState.config) }, false, 56),
             ("Alliterates on", { $0.stave.map { $0.kind == .vowel ? "a vowel" : $0.value } ?? "\u{2013}" }, false, 44),
             ("Rhymes on", { $0.rime.map { "-\($0.nucleus)\($0.coda)-" } ?? "\u{2013}" }, false, 44),
@@ -276,6 +277,7 @@ public struct MacCompareView: View {
     private func loadComparison() async {
         guard macModel.compareQueue.count >= minWords, let engine = appState.engine else {
             payload = nil
+            englishMeaningsByID = [:]
             return
         }
         isLoading = true
@@ -288,6 +290,16 @@ public struct MacCompareView: View {
             switch res {
             case .compared(let data):
                 payload = data
+                var resolved: [String: String] = [:]
+                for word in data.words {
+                    if let entryResult = try? await engine.entry(EntryRequest(idOrLemma: word.entryId, language: nil, withRunes: false)),
+                       case .found(let detail) = entryResult {
+                        resolved[word.entryId] = AppFormatting.compareMeaning(for: detail, fallback: word.meaning)
+                    } else {
+                        resolved[word.entryId] = word.meaning
+                    }
+                }
+                englishMeaningsByID = resolved
             case .ambiguous:
                 errorMessage = "One of the selected words is ambiguous."
             case .unknown:
