@@ -25,7 +25,16 @@ private let pgmcLetterOrder: [String] =
 private let dataDrivenLetterOrder: [String] = [
     "a", "á", "b", "c", "d", "ð", "e", "é", "f", "g", "h", "i", "í", "j", "k",
     "l", "m", "n", "o", "ó", "p", "q", "r", "s", "t", "u", "ú", "v", "w", "x",
-    "y", "ý", "z", "þ", "æ", "ø", "ǫ", "-", "runes",
+    "y", "ý", "z", "þ", "æ", "ø", "ǫ", "-",
+]
+// Kept identical to AlphabetConfig.oldNorse.foldMap so generator sort order and
+// WordIndexBrowsing.indexLetter(for:alphabet:) always agree.
+private let dataDrivenFoldMap: [String: String] = [
+    "ö": "ǫ", "ǭ": "ǫ", "ǽ": "æ", "ǣ": "æ", "ǿ": "ø", "œ": "ø",
+    "ę": "e", "ī": "i", "ꝥ": "-", "ꝧ": "-",
+    "ᚠ": "-", "ᚢ": "-", "ᚦ": "-", "ᚬ": "-", "ᚭ": "-", "ᚱ": "-", "ᚴ": "-",
+    "ᛁ": "-", "ᛅ": "-", "ᛆ": "-", "ᛋ": "-", "ᛏ": "-", "ᛐ": "-", "ᛒ": "-",
+    "ᛘ": "-", "ᛚ": "-", "ᛦ": "-",
 ]
 private let dataDrivenRankMap: [String: Int] = Dictionary(
     uniqueKeysWithValues: dataDrivenLetterOrder.enumerated().map { ($1, $0) }
@@ -111,34 +120,21 @@ private func isRuneOrSignLemma(_ lemma: String) -> Bool {
 
 private func indexLetter(for lemma: String, mode: AlphabetMode) -> String {
     let cleaned = stripLeadingAsterisks(lemma)
+    guard !cleaned.isEmpty, !cleaned.hasPrefix("-") else {
+        return "-"
+    }
+    let first = String(cleaned.prefix(1)).lowercased()
     switch mode {
     case .dataDriven:
-        let normalized = cleaned.precomposedStringWithCanonicalMapping
-        if isRuneOrSignLemma(normalized) { return "runes" }
-        guard !normalized.isEmpty, !normalized.hasPrefix("-") else { return "-" }
-        let first = String(normalized.prefix(1)).lowercased()
-        switch first {
-        case "þ", "ð", "á", "é", "í", "ó", "ú", "ý":
-            return first
-        case "æ", "ǽ", "ǣ":
-            return "æ"
-        case "ø", "ǿ", "œ":
-            return "ø"
-        case "ǫ", "ǭ", "ö":
-            return "ǫ"
-        default:
-            let decomposed = stripCombiningMarks(first.decomposedStringWithCanonicalMapping)
-            let base = decomposed.isEmpty ? first : String(decomposed.prefix(1))
-            if base == "æ" { return "æ" }
-            if base == "ø" || base == "œ" { return "ø" }
-            if base == "ǫ" { return "ǫ" }
-            return base.isEmpty ? "-" : base
+        let precomposed = first.precomposedStringWithCanonicalMapping
+        if let mapped = dataDrivenFoldMap[precomposed] {
+            return mapped
         }
-    case .pgmc:
-        guard !cleaned.isEmpty, !cleaned.hasPrefix("-") else {
+        if isRuneOrSignLemma(precomposed) {
             return "-"
         }
-        let first = String(cleaned.prefix(1)).lowercased()
+        return precomposed.isEmpty ? "-" : precomposed
+    case .pgmc:
         if first == "þ" { return "þ" }
         if first == "ƕ" { return "h" }
         if first == "æ" { return "a" }
@@ -185,6 +181,7 @@ struct CLIArgs {
     let primaryLanguage: String?
     let alphabetMode: AlphabetMode
     let includeCarvedField: Bool
+    let extraInitials: [String]
     let out: URL
 }
 
@@ -194,6 +191,7 @@ private func parseArgs() -> CLIArgs {
     var primaryLanguage: String?
     var alphabetMode: AlphabetMode = .pgmc
     var includeCarvedField = true
+    var extraInitials: [String] = []
     var out: String?
 
     var i = 1
@@ -218,6 +216,11 @@ private func parseArgs() -> CLIArgs {
             alphabetMode = mode
         case "--legacy-6-fields":
             includeCarvedField = false
+        case "--extra-initial":
+            i += 1
+            for ch in args[i] {
+                extraInitials.append(String(ch))
+            }
         case "--out":
             i += 1
             out = args[i]
@@ -239,6 +242,7 @@ private func parseArgs() -> CLIArgs {
         primaryLanguage: primaryLanguage,
         alphabetMode: alphabetMode,
         includeCarvedField: includeCarvedField,
+        extraInitials: extraInitials,
         out: URL(fileURLWithPath: out)
     )
 }
@@ -291,7 +295,7 @@ let inscriptionsRelease = info.inscriptionsPacks?.first?.dataVersion ?? info.ins
 let limit: Int = 100
 let maxDepth = 24
 var visited = Set<String>()
-var queue = cli.alphabetMode == .dataDriven ? dataDrivenInitialPrefixes : initialPrefixes
+var queue = (cli.alphabetMode == .dataDriven ? dataDrivenInitialPrefixes : initialPrefixes) + cli.extraInitials
 var queueIndex = 0
 var entriesById: [String: CollectedEntry] = [:]
 var queries = 0

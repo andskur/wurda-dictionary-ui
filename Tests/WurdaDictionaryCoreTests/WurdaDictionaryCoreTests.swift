@@ -119,6 +119,20 @@ struct WurdaDictionaryCoreTests {
 
         let carvedOnly = WordIndexBrowsing.sections(from: entries, filter: .carved, alphabet: .oldNorse)
         #expect(carvedOnly.flatMap(\.entries).map(\.id) == ["2", "3"])
+
+        #expect(WordIndexBrowsing.indexLetter(for: "ǿx", alphabet: .oldNorse) == "ø")
+        #expect(WordIndexBrowsing.indexLetter(for: "œx", alphabet: .oldNorse) == "ø")
+        #expect(WordIndexBrowsing.indexLetter(for: "öl", alphabet: .oldNorse) == "ǫ")
+        #expect(WordIndexBrowsing.indexLetter(for: "ǽvi", alphabet: .oldNorse) == "æ")
+        #expect(WordIndexBrowsing.indexLetter(for: "ár", alphabet: .oldNorse) == "á")
+        #expect(WordIndexBrowsing.indexLetter(for: "þing", alphabet: .oldNorse) == "þ")
+        #expect(WordIndexBrowsing.indexLetter(for: "ęr", alphabet: .oldNorse) == "e")
+        #expect(WordIndexBrowsing.indexLetter(for: "īss", alphabet: .oldNorse) == "i")
+        #expect(WordIndexBrowsing.indexLetter(for: "ᚠ", alphabet: .oldNorse) == "-")
+        #expect(WordIndexBrowsing.indexLetter(for: "ꝥ", alphabet: .oldNorse) == "-")
+        #expect(WordIndexBrowsing.indexLetter(for: "ꝧ", alphabet: .oldNorse) == "-")
+        #expect(!AlphabetConfig.oldNorse.letterOrder.contains("œ"))
+        #expect(!AlphabetConfig.oldNorse.letterOrder.contains("ǿ"))
     }
 
     @Test("FeaturedContent picks from attested pool or fixed list deterministically")
