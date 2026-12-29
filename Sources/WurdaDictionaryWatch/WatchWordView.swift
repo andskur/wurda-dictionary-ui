@@ -95,10 +95,22 @@ struct WatchWordView: View {
 
                 ForEach(Array(attestations.enumerated()), id: \.offset) { idx, att in
                     VStack(alignment: .leading, spacing: 2) {
-                        if let runes = att.runes, !runes.isEmpty {
+                        if let runes = att.runes?.trimmingCharacters(in: .whitespacesAndNewlines), !runes.isEmpty {
                             Text(runes)
                                 .wurdaRunicFont(baseSize: 15, relativeTo: .body, fontName: defaultRunicFontName)
                                 .foregroundStyle(WatchPalette.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            let fallback = AppFormatting.cleanRundataText(att.transliteration ?? att.tokenRaw)
+                            if !fallback.isEmpty {
+                                Text(fallback)
+                                    .font(WurdaTypography.custom(WurdaFonts.interRegular, size: 13, relativeTo: .body))
+                                    .foregroundStyle(WatchPalette.textPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Text(AppFormatting.formatNoRunesReason(att.runesReason))
+                                .font(WurdaTypography.custom(WurdaFonts.interRegular, size: 11, relativeTo: .caption2))
+                                .foregroundStyle(WatchPalette.textMuted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 

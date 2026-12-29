@@ -382,7 +382,6 @@ public struct AppConfig: Sendable, Equatable {
     // Feature toggles (default to Proto-Germanic 2.1.0 behaviour)
     public let wordPageSectionOrder: WordPageSectionOrder
     public let showExternalWebLinks: Bool
-    public let checkInscriptionRuneCompleteness: Bool
     public let showTranslationCard: Bool
     public let showNormalizedReadingCard: Bool
     public let showWordVariantRunes: Bool
@@ -472,7 +471,6 @@ public struct AppConfig: Sendable, Equatable {
         appSourceURL: URL,
         wordPageSectionOrder: WordPageSectionOrder = .descendantsBeforeEtymology,
         showExternalWebLinks: Bool = false,
-        checkInscriptionRuneCompleteness: Bool = false,
         showTranslationCard: Bool = false,
         showNormalizedReadingCard: Bool = false,
         showWordVariantRunes: Bool = false,
@@ -555,7 +553,6 @@ public struct AppConfig: Sendable, Equatable {
         self.appSourceURL = appSourceURL
         self.wordPageSectionOrder = wordPageSectionOrder
         self.showExternalWebLinks = showExternalWebLinks
-        self.checkInscriptionRuneCompleteness = checkInscriptionRuneCompleteness
         self.showTranslationCard = showTranslationCard
         self.showNormalizedReadingCard = showNormalizedReadingCard
         self.showWordVariantRunes = showWordVariantRunes
@@ -596,6 +593,15 @@ public struct AppConfig: Sendable, Equatable {
     public func customRunicFontName(forScriptId scriptId: String?) -> String? {
         guard let scriptId else { return nil }
         return customRunicFontByScriptId[scriptId]
+    }
+
+    /// Returns the custom runic font name for an inscription's `runeVariant`, falling back to `fallback`.
+    public func inscriptionRunicFontName(runeVariant: [String]?, fallback: String? = nil) -> String? {
+        if runeVariant?.contains("staveless") == true,
+           let staveless = customRunicFontByScriptId["younger-futhark.staveless"] {
+            return staveless
+        }
+        return fallback
     }
 }
 

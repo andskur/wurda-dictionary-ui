@@ -477,34 +477,23 @@ public struct WordPageView: View {
                         onOpenInscription(att.inscriptionId)
                     } label: {
                         VStack(alignment: .leading, spacing: WurdaSpace.s1) {
-                            if appState.config.checkInscriptionRuneCompleteness {
-                                let translit = att.transliteration ?? att.tokenRaw
-                                let display = InscriptionRuneCompleteness.displayLine(
-                                    transliteration: translit,
-                                    runes: att.runes,
-                                    fallbackTransliteration: AppFormatting.cleanRundataText(translit)
-                                )
-                                if display.isRunes {
-                                    Text(display.text)
-                                        .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body)
-                                        .foregroundStyle(WurdaColor.textPrimary)
-                                        .lineLimit(2)
-                                } else if !display.text.isEmpty {
-                                    Text(display.text)
-                                        .font(WurdaTypography.lemmaForm)
-                                        .foregroundStyle(WurdaColor.textPrimary)
-                                        .lineLimit(2)
-                                    if let notice = display.notice {
-                                        Text(notice)
-                                            .font(WurdaTypography.small)
-                                            .foregroundStyle(WurdaColor.textMuted)
-                                    }
-                                }
-                            } else if let runes = att.runes, !runes.isEmpty {
+                            if let runes = att.runes?.trimmingCharacters(in: .whitespacesAndNewlines), !runes.isEmpty {
                                 Text(runes)
                                     .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body)
                                     .foregroundStyle(WurdaColor.textPrimary)
                                     .lineLimit(2)
+                            } else {
+                                let fallback = AppFormatting.cleanRundataText(att.transliteration ?? att.tokenRaw)
+                                if !fallback.isEmpty {
+                                    Text(fallback)
+                                        .font(WurdaTypography.lemmaForm)
+                                        .foregroundStyle(WurdaColor.textPrimary)
+                                        .lineLimit(2)
+                                }
+                                Text(AppFormatting.formatNoRunesReason(att.runesReason))
+                                    .font(WurdaTypography.small)
+                                    .foregroundStyle(WurdaColor.textMuted)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             let carvedLabel: String = {
                                 let form = AppFormatting.cleanAttestationForm(att)

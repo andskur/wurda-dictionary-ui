@@ -159,33 +159,42 @@ public struct InscriptionPageView: View {
     private func detailsSections(_ ins: InscriptionResult, includeLinkOnlyCard: Bool) -> some View {
 
         let cleanTranslit = AppFormatting.cleanRundataText(ins.transliteration)
-        if appState.config.checkInscriptionRuneCompleteness {
-            let display = InscriptionRuneCompleteness.displayLine(
-                transliteration: ins.transliteration,
-                runes: ins.runes,
-                fallbackTransliteration: cleanTranslit
-            )
-            if display.isRunes {
+        let trimmedRunes = ins.runes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedNote = ins.runesNote?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let runicFontName = appState.config.inscriptionRunicFontName(runeVariant: ins.runeVariant)
+        if let runes = trimmedRunes, !runes.isEmpty {
+            VStack(alignment: .leading, spacing: WurdaSpace.s2) {
                 RunePanel(
-                    runes: display.text,
+                    runes: runes,
                     transliteration: cleanTranslit,
                     scriptName: "",
-                    status: .attested
+                    status: .attested,
+                    runicFontName: runicFontName
                 )
-            } else {
-                VStack(alignment: .leading, spacing: WurdaSpace.s2) {
-                    Text(display.text)
-                        .font(WurdaTypography.lemmaList)
-                        .foregroundStyle(WurdaColor.runePanelFg)
+                if let note = trimmedNote, !note.isEmpty {
+                    Text(note)
+                        .font(WurdaTypography.small)
+                        .foregroundStyle(WurdaColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .wurdaSelectableText()
-                    LabelPill(.attested)
-                    if let notice = display.notice {
-                        Text(notice)
-                            .font(WurdaTypography.small)
-                            .foregroundStyle(WurdaColor.runePanelMeta)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: WurdaSpace.s2) {
+                VStack(alignment: .leading, spacing: WurdaSpace.s2) {
+                    if !cleanTranslit.isEmpty {
+                        Text(cleanTranslit)
+                            .font(WurdaTypography.lemmaList)
+                            .foregroundStyle(WurdaColor.runePanelFg)
                             .fixedSize(horizontal: false, vertical: true)
+                            .wurdaSelectableText()
                     }
+                    LabelPill(.attested)
+                    Text(AppFormatting.formatNoRunesReason(ins.runesReason))
+                        .font(WurdaTypography.small)
+                        .foregroundStyle(WurdaColor.runePanelMeta)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .wurdaSelectableText()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(WurdaSpace.s5)
@@ -193,14 +202,14 @@ public struct InscriptionPageView: View {
                     RoundedRectangle(cornerRadius: WurdaRadius.runePanel, style: .continuous)
                         .fill(WurdaColor.runePanelBg)
                 )
+                if let note = trimmedNote, !note.isEmpty {
+                    Text(note)
+                        .font(WurdaTypography.small)
+                        .foregroundStyle(WurdaColor.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .wurdaSelectableText()
+                }
             }
-        } else {
-            RunePanel(
-                runes: ins.runes ?? cleanTranslit,
-                transliteration: cleanTranslit,
-                scriptName: "",
-                status: .attested
-            )
         }
 
         if let english = ins.readings.first(where: { $0.kind == "english" }) {
@@ -300,16 +309,7 @@ public struct InscriptionPageView: View {
                 }
                 return place
             } ?? loaded.object.objectTypeEn ?? loaded.signum
-            let exposedRunes: String? = {
-                if appState.config.checkInscriptionRuneCompleteness {
-                    return InscriptionRuneCompleteness.isComplete(
-                        transliteration: loaded.transliteration,
-                        runes: loaded.runes
-                    ) ? loaded.runes : nil
-                }
-                return loaded.runes
-            }()
-            onLoadedInscription?(displayTitle, exposedRunes)
+            onLoadedInscription?(displayTitle, loaded.runes)
             if let index = appState.wordIndex {
                 var map: [String: String] = [:]
                 for entry in index.entries {
