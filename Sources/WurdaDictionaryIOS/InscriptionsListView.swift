@@ -412,8 +412,7 @@ public struct InscriptionsListView: View {
             .compactMap { $0 }
             .joined(separator: " \u{00B7} ")
 
-        let showIncompleteNotice = appState.config.checkInscriptionRuneCompleteness
-            && !InscriptionRuneCompleteness.isComplete(transliteration: item.transliteration, runes: item.runes)
+        let rowFontName = appState.config.inscriptionRunicFontName(runeVariant: item.runeVariant, fallback: defaultRunicFontName)
 
         return VStack(alignment: .leading, spacing: WurdaSpace.s1) {
             HStack(alignment: .firstTextBaseline, spacing: WurdaSpace.s2) {
@@ -425,26 +424,23 @@ public struct InscriptionsListView: View {
                 LabelPill(.attested)
             }
 
-            if showIncompleteNotice {
-                if !item.transliteration.isEmpty {
-                    Text(AppFormatting.cleanRundataText(item.transliteration))
+            if let runes = item.runes?.trimmingCharacters(in: .whitespacesAndNewlines), !runes.isEmpty {
+                Text(runes)
+                    .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body, fontName: rowFontName)
+                    .foregroundStyle(WurdaColor.textPrimary)
+                    .lineLimit(2)
+            } else {
+                let cleanTranslit = AppFormatting.cleanRundataText(item.transliteration)
+                if !cleanTranslit.isEmpty {
+                    Text(cleanTranslit)
                         .font(WurdaTypography.body)
                         .foregroundStyle(WurdaColor.textPrimary)
                         .lineLimit(2)
                 }
-                Text(InscriptionRuneCompleteness.incompleteNotice)
+                Text(AppFormatting.formatNoRunesReason(item.runesReason))
                     .font(WurdaTypography.small)
                     .foregroundStyle(WurdaColor.textSecondary)
-            } else if let runes = item.runes, !runes.isEmpty {
-                Text(runes)
-                    .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body, fontName: defaultRunicFontName)
-                    .foregroundStyle(WurdaColor.textPrimary)
-                    .lineLimit(2)
-            } else if !item.transliteration.isEmpty {
-                Text(AppFormatting.cleanRundataText(item.transliteration))
-                    .font(WurdaTypography.body)
-                    .foregroundStyle(WurdaColor.textPrimary)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Text(meta)

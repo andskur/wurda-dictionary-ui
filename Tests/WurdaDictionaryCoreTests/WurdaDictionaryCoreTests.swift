@@ -33,31 +33,43 @@ struct WurdaDictionaryCoreTests {
         )
     }
 
-    @Test("InscriptionRuneCompleteness detects complete DR 42 and incomplete IR 1")
-    func runeCompletenessChecks() {
-        // IR 1 example from engine fault specification
-        let ir1Translit = "tomnal selshofoþ a soerþ þeta"
-        let ir1Runes = "ᛏᚬᛘᚾᛅᛚ ᛅ"
-        #expect(InscriptionRuneCompleteness.wordCount(in: ir1Translit) == 5)
-        #expect(InscriptionRuneCompleteness.wordCount(in: ir1Runes) == 2)
-        #expect(!InscriptionRuneCompleteness.isComplete(transliteration: ir1Translit, runes: ir1Runes))
+    @Test("AppFormatting.formatNoRunesReason maps all engine reason codes")
+    func formatNoRunesReasonMappings() {
+        #expect(AppFormatting.formatNoRunesReason("contains_latin_letters") == "Carved in Latin letters.")
+        #expect(AppFormatting.formatNoRunesReason("frisian_or_non_elder_futhark_runes") == "Uses runes outside the Elder Futhark.")
+        #expect(AppFormatting.formatNoRunesReason("letter_without_rune") == "The reading has a letter with no known rune.")
+        #expect(AppFormatting.formatNoRunesReason("no_certain_runes") == "No rune is read with certainty.")
+        #expect(AppFormatting.formatNoRunesReason("rune_shapes_disputed") == "The rune shapes are disputed.")
+        #expect(AppFormatting.formatNoRunesReason(nil) == "No readable runes.")
+        #expect(AppFormatting.formatNoRunesReason("") == "No readable runes.")
+        #expect(AppFormatting.formatNoRunesReason("   ") == "No readable runes.")
+        #expect(AppFormatting.formatNoRunesReason("future_reason") == "future_reason")
+    }
 
-        let fallback = InscriptionRuneCompleteness.displayLine(transliteration: ir1Translit, runes: ir1Runes)
-        #expect(!fallback.isRunes)
-        #expect(fallback.text == ir1Translit)
-        #expect(fallback.notice == "Some runes of this inscription can't be shown yet.")
-
-        // Side marks, paragraph marks, bars, and dividers are stripped before counting
-        let marked = "§A haraltr:kunukR ¶ §B baþ | kaurua"
-        #expect(InscriptionRuneCompleteness.wordCount(in: marked) == 4)
-        let matchingRunes = "ᚼᛅᚱᛅᛚᛏᚱ᛬ᚴᚢᚾᚢᚴᛦ ᛒᛅᚦ ᚴᛅᚢᚱᚢᛅ"
-        #expect(InscriptionRuneCompleteness.wordCount(in: matchingRunes) == 4)
-        #expect(InscriptionRuneCompleteness.isComplete(transliteration: marked, runes: matchingRunes))
-
-        let ok = InscriptionRuneCompleteness.displayLine(transliteration: marked, runes: matchingRunes)
-        #expect(ok.isRunes)
-        #expect(ok.text == matchingRunes)
-        #expect(ok.notice == nil)
+    @Test("AppConfig.inscriptionRunicFontName picks staveless font when variant includes staveless")
+    func inscriptionRunicFontSelection() {
+        let cfg = AppConfig(
+            appDisplayName: "Sample",
+            languageName: "Sample",
+            languageCode: "smp",
+            defaultPairingId: "smp.younger-futhark.long-branch",
+            scriptName: "Younger Futhark",
+            orthographyNote: "Test",
+            customRunicFontByScriptId: ["younger-futhark.staveless": "BabelStoneRunicStaveless"],
+            lexiconPackPrefixes: ["wurda-lexicon-"],
+            inscriptionsPackPrefixes: ["wurda-inscriptions-"],
+            alphabetConfig: .oldNorse,
+            wordOfTheDayStrategy: .fixedList([]),
+            carvedInRunes: [],
+            licencesSubtitle: "Test",
+            appLicenseSummary: "MIT",
+            fontCredits: [],
+            appSourceURL: URL(string: "https://example.com")!
+        )
+        #expect(cfg.inscriptionRunicFontName(runeVariant: ["staveless"]) == "BabelStoneRunicStaveless")
+        #expect(cfg.inscriptionRunicFontName(runeVariant: ["long-branch"]) == nil)
+        #expect(cfg.inscriptionRunicFontName(runeVariant: nil, fallback: "FallbackFont") == "FallbackFont")
+        #expect(cfg.inscriptionRunicFontName(runeVariant: ["staveless"], fallback: "FallbackFont") == "BabelStoneRunicStaveless")
     }
 
     @Test("AppFormatting respects treatUnknownPOSAsAffixOnlyWithHyphen setting")
@@ -223,7 +235,6 @@ struct WurdaDictionaryCoreTests {
         let config = Self.makeSampleConfig()
         #expect(config.wordPageSectionOrder == .descendantsBeforeEtymology)
         #expect(!config.showExternalWebLinks)
-        #expect(!config.checkInscriptionRuneCompleteness)
         #expect(!config.showTranslationCard)
         #expect(!config.showNormalizedReadingCard)
         #expect(!config.showWordVariantRunes)

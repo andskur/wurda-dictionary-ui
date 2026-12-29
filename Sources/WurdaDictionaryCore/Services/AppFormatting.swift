@@ -733,4 +733,21 @@ public enum AppFormatting {
         }
         return cleanRundataText(token.raw)
     }
+
+    private static let noRunesReasons: [String: String] = [
+        "contains_latin_letters": "Carved in Latin letters.",
+        "frisian_or_non_elder_futhark_runes": "Uses runes outside the Elder Futhark.",
+        "letter_without_rune": "The reading has a letter with no known rune.",
+        "no_certain_runes": "No rune is read with certainty.",
+        "rune_shapes_disputed": "The rune shapes are disputed.",
+    ]
+
+    /// Formats an engine `runes_reason` code as a plain-English explanation.
+    public static func formatNoRunesReason(_ reason: String?) -> String {
+        guard let trimmed = reason?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return "No readable runes."
+        }
+        return noRunesReasons[trimmed] ?? trimmed
+    }
 }
