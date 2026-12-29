@@ -8,9 +8,10 @@ Each dictionary app configures this package once at launch with its language set
 
 Every inscription list shows the thumbnail row (`InscriptionListRowView`) and the "With photo" filter.
 
-- Each row shows a square rounded thumbnail on the left (66 pt on iPhone and iPad, 48 pt on the Mac sidebar) and an empty surface tile when no bundled photo exists.
-- The "With photo" filter matches only photos bundled inside the app, never remote links, and works with search, collection chips, and the Region menu.
+- Each row shows a square rounded thumbnail on the left (66 pt on iPhone and iPad, 48 pt on the Mac sidebar). While a photo is loading it shows a quiet empty surface tile; when no bundled photo exists (or decoding fails), it shows a quiet default drawing (`stone`, `wood`, `metal`, or `other`) for light and dark mode.
+- The "With photo" filter matches only photos bundled inside the app, never remote links or default drawings, and works with search, collection chips, and the Region menu.
 - Thumbnails decode off the main thread in `InscriptionThumbnailImageCache`, separate from `InscriptionPhotoImageCache`, which holds full page photos.
+- When updating an app to this version, pass `--inscription-metadata-out <path>` to `WordIndexGenerator` and `--inscription-metadata <path>` to `scripts/prepare-photos.py`. Without `default_thumbs` in `photos.json`, every find without a bundled photo falls back to the `other` drawing.
 
 ## Licence
 

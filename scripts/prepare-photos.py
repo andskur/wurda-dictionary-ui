@@ -23,6 +23,9 @@ from typing import Any
 
 from PIL import Image, features
 
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
 from default_thumbnails import VALID_KINDS, classify_default_thumbnail
 
 ARCHIVE_URL = (
