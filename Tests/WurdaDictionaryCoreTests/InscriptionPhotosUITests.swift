@@ -497,6 +497,62 @@ struct InscriptionPhotosUITests {
         #expect(thumbCache.cachedImage(for: fileURL, maxPixelSize: 132) == nil)
     }
 
+    @Test("Concurrent thumbnail fan-out decodes serially without deadlock and respects cancellation")
+    func thumbnailConcurrentFanOutAndCancellation() async throws {
+        let folder = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        var urls: [URL] = []
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        for idx in 0..<20 {
+            let fileURL = folder.appendingPathComponent("fanout-\(idx).png")
+            let ctx = try #require(CGContext(
+                data: nil,
+                width: 200,
+                height: 200,
+                bitsPerComponent: 8,
+                bytesPerRow: 200 * 4,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            ctx.setFillColor(red: CGFloat(idx) / 20.0, green: 0.4, blue: 0.6, alpha: 1.0)
+            ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 200))
+            let image = try #require(ctx.makeImage())
+            let dest = try #require(CGImageDestinationCreateWithURL(
+                fileURL as CFURL,
+                UTType.png.identifier as CFString,
+                1,
+                nil
+            ))
+            CGImageDestinationAddImage(dest, image, nil)
+            #expect(CGImageDestinationFinalize(dest))
+            urls.append(fileURL)
+        }
+
+        let thumbCache = InscriptionThumbnailImageCache(countLimit: 32, totalCostLimitBytes: 8 * 1024 * 1024)
+        let decodedCount = await withTaskGroup(of: Bool.self) { group in
+            for url in urls {
+                group.addTask {
+                    await thumbCache.image(for: url, maxPixelSize: 144) != nil
+                }
+            }
+            var ok = 0
+            for await success in group where success {
+                ok += 1
+            }
+            return ok
+        }
+        #expect(decodedCount == 20)
+
+        let cancelURL = urls[0]
+        let freshCache = InscriptionThumbnailImageCache(countLimit: 4, totalCostLimitBytes: 1024 * 1024)
+        let cancelledResult = await Task { () -> CGImage? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await freshCache.image(for: cancelURL, maxPixelSize: 144)
+        }.value
+        #expect(cancelledResult == nil)
+    }
+
     @Test("Photo viewer gesture rules keep zoomed drags as pan and resolve unzoomed swipes")
     func photoViewerGestureDecisions() {
         let size = CGSize(width: 400, height: 800)
