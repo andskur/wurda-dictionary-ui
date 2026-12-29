@@ -18,6 +18,8 @@ public final class AppState {
     public private(set) var wordIndex: WordIndex?
     public private(set) var wordIndexByID: [String: WordIndex.Entry] = [:]
     public private(set) var photoSummary: InscriptionPhotoSummary?
+    public private(set) var inscriptionIDsWithBundledPhoto: Set<String> = []
+    public private(set) var inscriptionThumbnailURLs: [String: URL] = [:]
     public var catalog: Catalog? {
         if case .ready(let metadata) = phase {
             return metadata.catalog
@@ -205,6 +207,29 @@ public final class AppState {
         await loadPacks()
     }
 
+    public func inscriptionThumbnailURL(for inscriptionID: String) -> URL? {
+        inscriptionThumbnailURLs[inscriptionID]
+    }
+
+    public func hasBundledPhoto(for inscriptionID: String) -> Bool {
+        inscriptionIDsWithBundledPhoto.contains(inscriptionID)
+    }
+
+    /// Triggers or awaits the single background photo index load without blocking inscription text lists.
+    public func ensurePhotosLoaded() async {
+        guard config.photosSubdirectory != nil else { return }
+        if photoStore != nil { return }
+        let store = await startPhotoLoadIfNeeded().value
+        applyLoadedPhotoStore(store)
+    }
+
+    private func applyLoadedPhotoStore(_ store: InscriptionPhotoStore) {
+        photoStore = store
+        photoSummary = store.summary
+        inscriptionIDsWithBundledPhoto = store.bundledPhotoIDs
+        inscriptionThumbnailURLs = store.thumbnailURLs
+    }
+
     /// Resolves photo content for an inscription ID after the single background
     /// `photos.json` load finishes. Never throws or blocks startup pack readiness.
     public func photosContent(for inscriptionID: String) async -> InscriptionPhotoContent {
@@ -213,16 +238,14 @@ public final class AppState {
         }
         if let task = photoLoadTask {
             let store = await task.value
-            photoStore = store
-            photoSummary = store.summary
+            applyLoadedPhotoStore(store)
             return await store.content(for: inscriptionID)
         }
         guard config.photosSubdirectory != nil else {
             return .none
         }
         let store = await startPhotoLoadIfNeeded().value
-        photoStore = store
-        photoSummary = store.summary
+        applyLoadedPhotoStore(store)
         return await store.content(for: inscriptionID)
     }
 
@@ -240,8 +263,7 @@ public final class AppState {
         Task { @MainActor [weak self] in
             let store = await task.value
             guard let self else { return }
-            self.photoStore = store
-            self.photoSummary = store.summary
+            self.applyLoadedPhotoStore(store)
         }
         return task
     }

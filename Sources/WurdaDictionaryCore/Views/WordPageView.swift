@@ -473,54 +473,77 @@ public struct WordPageView: View {
                 }
 
                 ForEach(Array(attestations.enumerated()), id: \.offset) { idx, att in
+                    let hasPhoto = appState.hasBundledPhoto(for: att.inscriptionId)
+                    let showsThumbs = appState.config.photosSubdirectory != nil || !appState.inscriptionIDsWithBundledPhoto.isEmpty
+                    let carvedLabel: String = {
+                        let form = AppFormatting.cleanAttestationForm(att)
+                        return att.kind == .compound
+                            ? "Carved: in \(form) (\(att.signum))"
+                            : "Carved: \(form) (\(att.signum))"
+                    }()
+                    let objectLabel = att.objectTypeEn ?? "Inscription"
+                    let place = AppFormatting.formatCompactAttestationPlace(signum: att.signum, rawFindPlace: att.findPlace)
+                    let dating = AppFormatting.formatDatingEn(att.dating)
+                    let metaLine = [
+                        "\(objectLabel) (\(att.signum))",
+                        place,
+                        dating.isEmpty ? nil : dating,
+                    ].compactMap { $0 }.joined(separator: ", ")
+
                     Button {
                         onOpenInscription(att.inscriptionId)
                     } label: {
-                        VStack(alignment: .leading, spacing: WurdaSpace.s1) {
-                            if let runes = att.runes?.trimmingCharacters(in: .whitespacesAndNewlines), !runes.isEmpty {
-                                Text(runes)
-                                    .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body)
-                                    .foregroundStyle(WurdaColor.textPrimary)
-                                    .lineLimit(2)
-                            } else {
-                                let fallback = AppFormatting.cleanRundataText(att.transliteration ?? att.tokenRaw)
-                                if !fallback.isEmpty {
-                                    Text(fallback)
-                                        .font(WurdaTypography.lemmaForm)
+                        HStack(alignment: .center, spacing: WurdaSpace.s3) {
+                            #if !os(watchOS)
+                            if showsThumbs {
+                                #if os(macOS)
+                                let thumbSize: CGFloat = 48
+                                #else
+                                let thumbSize: CGFloat = 56
+                                #endif
+                                InscriptionThumbnailView(
+                                    thumbnailURL: appState.inscriptionThumbnailURL(for: att.inscriptionId),
+                                    size: thumbSize
+                                )
+                            }
+                            #endif
+
+                            VStack(alignment: .leading, spacing: WurdaSpace.s1) {
+                                if let runes = att.runes?.trimmingCharacters(in: .whitespacesAndNewlines), !runes.isEmpty {
+                                    Text(runes)
+                                        .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body)
                                         .foregroundStyle(WurdaColor.textPrimary)
                                         .lineLimit(2)
+                                } else {
+                                    let fallback = AppFormatting.cleanRundataText(att.transliteration ?? att.tokenRaw)
+                                    if !fallback.isEmpty {
+                                        Text(fallback)
+                                            .font(WurdaTypography.lemmaForm)
+                                            .foregroundStyle(WurdaColor.textPrimary)
+                                            .lineLimit(2)
+                                    }
+                                    Text(AppFormatting.formatNoRunesReason(att.runesReason))
+                                        .font(WurdaTypography.small)
+                                        .foregroundStyle(WurdaColor.textMuted)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
-                                Text(AppFormatting.formatNoRunesReason(att.runesReason))
+                                Text(carvedLabel)
+                                    .font(WurdaTypography.small.weight(.semibold))
+                                    .foregroundStyle(WurdaColor.textPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(metaLine)
                                     .font(WurdaTypography.small)
-                                    .foregroundStyle(WurdaColor.textMuted)
+                                    .foregroundStyle(WurdaColor.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            let carvedLabel: String = {
-                                let form = AppFormatting.cleanAttestationForm(att)
-                                return att.kind == .compound
-                                    ? "Carved: in \(form) (\(att.signum))"
-                                    : "Carved: \(form) (\(att.signum))"
-                            }()
-                            Text(carvedLabel)
-                                .font(WurdaTypography.small.weight(.semibold))
-                                .foregroundStyle(WurdaColor.textPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            let objectLabel = att.objectTypeEn ?? "Inscription"
-                            let place = AppFormatting.formatCompactAttestationPlace(signum: att.signum, rawFindPlace: att.findPlace)
-                            let dating = AppFormatting.formatDatingEn(att.dating)
-                            Text([
-                                "\(objectLabel) (\(att.signum))",
-                                place,
-                                dating.isEmpty ? nil : dating,
-                            ].compactMap { $0 }.joined(separator: ", "))
-                            .font(WurdaTypography.small)
-                            .foregroundStyle(WurdaColor.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .frame(maxWidth: .infinity, minHeight: WurdaLayout.minTouchTarget, alignment: .leading)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(hasPhoto ? "\(carvedLabel), \(metaLine), has a photo" : "\(carvedLabel), \(metaLine)")
                     .wurdaPointerHover()
 
                     if idx < attestations.count - 1 {

@@ -190,10 +190,23 @@ public enum InscriptionPhotoCaptionBuilder {
 public actor InscriptionPhotoStore {
     private let collection: InscriptionPhotos?
     public nonisolated let summary: InscriptionPhotoSummary?
+    public nonisolated let bundledPhotoIDs: Set<String>
+    public nonisolated let thumbnailURLs: [String: URL]
 
-    public init(collection: InscriptionPhotos?, summary: InscriptionPhotoSummary?) {
+    public init(
+        collection: InscriptionPhotos?,
+        summary: InscriptionPhotoSummary?,
+        bundledPhotoIDs: Set<String> = [],
+        thumbnailURLs: [String: URL] = [:]
+    ) {
         self.collection = collection
         self.summary = summary
+        self.bundledPhotoIDs = bundledPhotoIDs
+        self.thumbnailURLs = thumbnailURLs
+    }
+
+    public nonisolated func thumbnailURL(for inscriptionID: String) -> URL? {
+        thumbnailURLs[inscriptionID]
     }
 
     public static let empty = InscriptionPhotoStore(collection: nil, summary: nil)
@@ -228,10 +241,15 @@ public actor InscriptionPhotoStore {
         }
         guard let collection = try? InscriptionPhotos(folder: folderURL),
               let data = try? Data(contentsOf: indexURL),
-              let summary = parseSummary(from: data, version: collection.version, folderURL: folderURL) else {
+              let parsed = parseIndex(from: data, version: collection.version, folderURL: folderURL) else {
             return .empty
         }
-        return InscriptionPhotoStore(collection: collection, summary: summary)
+        return InscriptionPhotoStore(
+            collection: collection,
+            summary: parsed.summary,
+            bundledPhotoIDs: parsed.bundledPhotoIDs,
+            thumbnailURLs: parsed.thumbnailURLs
+        )
         #endif
     }
 
@@ -245,18 +263,44 @@ public actor InscriptionPhotoStore {
             let file: String?
             let licence: String
         }
+        struct RawThumb: Decodable {
+            let file: String
+        }
         struct RawEntry: Decodable {
             let photos: [RawPhoto]
             let link: InscriptionPhotoLink?
+            let thumb: RawThumb?
         }
         let inscriptions: [String: RawEntry]
     }
 
-    private static func parseSummary(
+    private struct ParsedIndex {
+        let summary: InscriptionPhotoSummary
+        let bundledPhotoIDs: Set<String>
+        let thumbnailURLs: [String: URL]
+    }
+
+    private static func validatedThumbURL(for relativePath: String, in folderURL: URL) -> URL? {
+        let parts = relativePath.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0] == "thumbs" else {
+            return nil
+        }
+        let filename = String(parts[1])
+        guard !filename.isEmpty,
+              !filename.hasPrefix("."),
+              !filename.contains("\\"),
+              !filename.contains("..") else {
+            return nil
+        }
+        return folderURL.appendingPathComponent("thumbs", isDirectory: true)
+            .appendingPathComponent(filename)
+    }
+
+    private static func parseIndex(
         from data: Data,
         version: String,
         folderURL: URL
-    ) -> InscriptionPhotoSummary? {
+    ) -> ParsedIndex? {
         guard let decoded = try? JSONDecoder().decode(RawIndex.self, from: data) else {
             return nil
         }
@@ -265,15 +309,21 @@ public actor InscriptionPhotoStore {
         var inscriptionsWithPhotos = 0
         var linksOnly = 0
         var licences = Set<String>()
+        var bundledPhotoIDs = Set<String>()
+        var thumbnailURLs: [String: URL] = [:]
 
-        for entry in decoded.inscriptions.values {
+        for (insID, entry) in decoded.inscriptions {
             var localCount = 0
+            var firstLocalURL: URL?
             for photo in entry.photos {
                 guard let file = photo.file, !file.contains("/"), !file.hasPrefix(".") else {
                     continue
                 }
                 let fileURL = folderURL.appendingPathComponent(file)
                 if fm.fileExists(atPath: fileURL.path) {
+                    if firstLocalURL == nil {
+                        firstLocalURL = fileURL
+                    }
                     localCount += 1
                     licences.insert(photo.licence)
                 }
@@ -281,17 +331,31 @@ public actor InscriptionPhotoStore {
             if localCount > 0 {
                 photoCount += localCount
                 inscriptionsWithPhotos += 1
+                bundledPhotoIDs.insert(insID)
+                if let thumb = entry.thumb {
+                    if let thumbURL = validatedThumbURL(for: thumb.file, in: folderURL),
+                       fm.fileExists(atPath: thumbURL.path) {
+                        thumbnailURLs[insID] = thumbURL
+                    }
+                } else if let firstLocalURL {
+                    thumbnailURLs[insID] = firstLocalURL
+                }
             } else if entry.link != nil {
                 linksOnly += 1
             }
         }
 
-        return InscriptionPhotoSummary(
+        let summary = InscriptionPhotoSummary(
             version: version,
             photoCount: photoCount,
             inscriptionsWithPhotosCount: inscriptionsWithPhotos,
             linksOnlyCount: linksOnly,
             licences: licences.sorted()
+        )
+        return ParsedIndex(
+            summary: summary,
+            bundledPhotoIDs: bundledPhotoIDs,
+            thumbnailURLs: thumbnailURLs
         )
     }
 }
@@ -349,6 +413,55 @@ public final class InscriptionPhotoImageCache: @unchecked Sendable {
             kCGImageSourceThumbnailMaxPixelSize: max(64, maxPixelSize),
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+}
+
+/// Dedicated bounded memory cache for square list thumbnails so scrolling lists
+/// never evict the larger page photos held in ``InscriptionPhotoImageCache``.
+public final class InscriptionThumbnailImageCache: @unchecked Sendable {
+    public static let shared = InscriptionThumbnailImageCache()
+
+    private let cache = NSCache<NSString, CGImage>()
+
+    public init(countLimit: Int = 250, totalCostLimitBytes: Int = 24 * 1024 * 1024) {
+        cache.countLimit = countLimit
+        cache.totalCostLimit = totalCostLimitBytes
+    }
+
+    /// Rounds requested pixel size up to a multiple of 16, clamped to `48...400`.
+    public static func bucketedPixelSize(_ requested: CGFloat) -> Int {
+        let clamped = max(48, min(Int(ceil(requested)), 400))
+        return ((clamped + 15) / 16) * 16
+    }
+
+    public func cachedImage(for fileURL: URL, maxPixelSize: Int) -> CGImage? {
+        let bucket = Self.bucketedPixelSize(CGFloat(maxPixelSize))
+        let key = "\(fileURL.path)#\(bucket)" as NSString
+        return cache.object(forKey: key)
+    }
+
+    public func image(for fileURL: URL, maxPixelSize: Int) async -> CGImage? {
+        let bucket = Self.bucketedPixelSize(CGFloat(maxPixelSize))
+        let key = "\(fileURL.path)#\(bucket)" as NSString
+        if let cached = cache.object(forKey: key) {
+            return cached
+        }
+
+        let decoded: CGImage? = await Task.detached(priority: .userInitiated) {
+            guard !Task.isCancelled else { return nil }
+            return InscriptionPhotoImageCache.decodeThumbnail(at: fileURL, maxPixelSize: bucket)
+        }.value
+
+        guard !Task.isCancelled, let decoded else {
+            return nil
+        }
+        let cost = decoded.bytesPerRow * decoded.height
+        cache.setObject(decoded, forKey: key, cost: cost)
+        return decoded
+    }
+
+    public func clear() {
+        cache.removeAllObjects()
     }
 }
 #endif

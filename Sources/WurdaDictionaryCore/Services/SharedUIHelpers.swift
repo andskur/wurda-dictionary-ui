@@ -161,12 +161,28 @@ public enum InscriptionFilterHelper {
         return codes.sorted { AppFormatting.countryName($0) < AppFormatting.countryName($1) }
     }
 
+    public static func scopedInscriptions(
+        _ inscriptions: [InscriptionSummary],
+        selectedChipKey: String?,
+        config: AppConfig
+    ) -> [InscriptionSummary] {
+        let prefix: String? = selectedChipKey.flatMap { key in
+            config.inscriptionFilterChips.first(where: { $0.key == key })?.corpusPrefix
+        }
+        guard let prefix, !prefix.isEmpty else {
+            return inscriptions
+        }
+        return inscriptions.filter { $0.corpus == prefix || $0.signum.hasPrefix(prefix) }
+    }
+
     public static func filteredInscriptions(
         _ inscriptions: [InscriptionSummary],
         query: String,
         selectedChipKey: String?,
         selectedCountry: String?,
-        config: AppConfig
+        config: AppConfig,
+        withPhotoOnly: Bool = false,
+        photoIDs: Set<String> = []
     ) -> [InscriptionSummary] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let prefix: String? = selectedChipKey.flatMap { key in
@@ -178,6 +194,9 @@ public enum InscriptionFilterHelper {
                 return false
             }
             if let country = selectedCountry, item.findPlace.country != country {
+                return false
+            }
+            if withPhotoOnly, !photoIDs.contains(item.id) {
                 return false
             }
             guard !trimmed.isEmpty else { return true }
@@ -196,7 +215,22 @@ public enum InscriptionFilterHelper {
         }
     }
 
-    public static func emptyStateMessage(query: String, hasActiveFilter: Bool) -> String {
+    public static func countSummary(shown: Int, total: Int) -> String {
+        if shown == total {
+            let noun = shown == 1 ? "inscription" : "inscriptions"
+            return "\(AppFormatting.formatCount(shown)) \(noun), all attested"
+        }
+        return "\(AppFormatting.formatCount(shown)) of \(AppFormatting.formatCount(total)) inscriptions, all attested"
+    }
+
+    public static func emptyStateMessage(
+        query: String,
+        hasActiveFilter: Bool,
+        withPhotoOnly: Bool = false
+    ) -> String {
+        if withPhotoOnly {
+            return "No inscription with a photo matches."
+        }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
             return "No inscriptions matched \u{201C}\(trimmed)\u{201D}."
@@ -205,6 +239,47 @@ public enum InscriptionFilterHelper {
             return "No inscriptions matched these filters."
         }
         return "No inscriptions found."
+    }
+}
+
+public enum InscriptionRowFormatter {
+    public static func metadataLine(for item: InscriptionSummary) -> String {
+        var parts: [String] = []
+        if let rawObject = item.objectTypeEn?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawObject.isEmpty,
+           rawObject != "?" {
+            parts.append(rawObject.prefix(1).uppercased() + rawObject.dropFirst())
+        }
+        let place = AppFormatting.formatSummaryFindPlace(signum: item.signum, findPlace: item.findPlace)
+        if !place.isEmpty {
+            parts.append(place)
+        }
+        let dating = AppFormatting.formatDatingEn(item.dating.text)
+        if !dating.isEmpty {
+            parts.append(dating)
+        }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    public static func accessibilityLabel(for item: InscriptionSummary, hasPhoto: Bool) -> String {
+        var parts: [String] = [item.signum]
+        let meta = metadataLine(for: item)
+        if !meta.isEmpty {
+            parts.append(meta)
+        }
+        if let runes = item.runes?.trimmingCharacters(in: .whitespacesAndNewlines), !runes.isEmpty {
+            parts.append(runes)
+        } else {
+            let cleanTranslit = AppFormatting.cleanRundataText(item.transliteration)
+            if !cleanTranslit.isEmpty {
+                parts.append(cleanTranslit)
+            }
+            parts.append(AppFormatting.formatNoRunesReason(item.runesReason))
+        }
+        if hasPhoto {
+            parts.append("has a photo")
+        }
+        return parts.joined(separator: ", ")
     }
 }
 
