@@ -182,6 +182,7 @@ struct CLIArgs {
     let alphabetMode: AlphabetMode
     let includeCarvedField: Bool
     let listInscriptionsOnly: Bool
+    let inscriptionMetadataOut: URL?
     let extraInitials: [String]
     let out: URL
 }
@@ -193,6 +194,7 @@ private func parseArgs() -> CLIArgs {
     var alphabetMode: AlphabetMode = .pgmc
     var includeCarvedField = true
     var listInscriptionsOnly = false
+    var inscriptionMetadataOut: URL?
     var extraInitials: [String] = []
     var out: String?
 
@@ -220,6 +222,9 @@ private func parseArgs() -> CLIArgs {
             includeCarvedField = false
         case "--list-inscriptions-only":
             listInscriptionsOnly = true
+        case "--inscription-metadata-out":
+            i += 1
+            inscriptionMetadataOut = URL(fileURLWithPath: args[i])
         case "--extra-initial":
             i += 1
             for ch in args[i] {
@@ -251,9 +256,43 @@ private func parseArgs() -> CLIArgs {
         alphabetMode: alphabetMode,
         includeCarvedField: includeCarvedField,
         listInscriptionsOnly: listInscriptionsOnly,
+        inscriptionMetadataOut: inscriptionMetadataOut,
         extraInitials: extraInitials,
         out: URL(fileURLWithPath: out)
     )
+}
+
+private struct InscriptionThumbMetadata: Encodable {
+    let material_type_en: String?
+    let object_type_en: String?
+}
+
+private func writeInscriptionMetadata(engine: Wurda, summaries: [InscriptionSummary], to outURL: URL) throws {
+    var byID: [String: InscriptionThumbMetadata] = [:]
+    byID.reserveCapacity(summaries.count)
+    for summary in summaries {
+        if let detail = try? engine.inscription(summary.id) {
+            byID[summary.id] = InscriptionThumbMetadata(
+                material_type_en: detail.object.materialTypeEn,
+                object_type_en: detail.object.objectTypeEn
+            )
+        } else {
+            byID[summary.id] = InscriptionThumbMetadata(
+                material_type_en: nil,
+                object_type_en: summary.objectTypeEn
+            )
+        }
+    }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    let data = try encoder.encode(byID)
+    let tmpURL = outURL.appendingPathExtension("tmp.\(ProcessInfo.processInfo.processIdentifier)")
+    try data.write(to: tmpURL, options: .atomic)
+    if FileManager.default.fileExists(atPath: outURL.path) {
+        try FileManager.default.removeItem(at: outURL)
+    }
+    try FileManager.default.moveItem(at: tmpURL, to: outURL)
+    print("Wrote \(outURL.path): \(byID.count) inscription metadata records")
 }
 
 private func sha256Hex(_ data: Data) -> String {
@@ -265,6 +304,9 @@ let cli = parseArgs()
 let engine = try Wurda(lexicons: cli.lexicons, inscriptions: cli.inscriptions, verify: .signed)
 if cli.listInscriptionsOnly {
     let insList = try engine.inscriptions()
+    if let metaOut = cli.inscriptionMetadataOut {
+        try writeInscriptionMetadata(engine: engine, summaries: insList.inscriptions, to: metaOut)
+    }
     let ids = Set(insList.inscriptions.map(\.id)).sorted()
     let content = ids.joined(separator: "\n") + (ids.isEmpty ? "" : "\n")
     if cli.out.path == "-" || cli.out.lastPathComponent == "-" {

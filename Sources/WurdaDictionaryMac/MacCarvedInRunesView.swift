@@ -331,6 +331,8 @@ public struct MacCarvedInRunesView: View {
             InscriptionListRowView(
                 item: item,
                 thumbnailURL: appState.inscriptionThumbnailURL(for: item.id),
+                defaultKind: appState.defaultThumbnailKind(for: item.id),
+                isPhotosIndexReady: appState.hasLoadedPhotos,
                 hasPhoto: appState.hasBundledPhoto(for: item.id),
                 runicFontName: rowFontName,
                 thumbnailSize: 48,

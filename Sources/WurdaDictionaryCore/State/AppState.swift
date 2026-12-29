@@ -18,8 +18,10 @@ public final class AppState {
     public private(set) var wordIndex: WordIndex?
     public private(set) var wordIndexByID: [String: WordIndex.Entry] = [:]
     public private(set) var photoSummary: InscriptionPhotoSummary?
+    public private(set) var hasLoadedPhotos: Bool
     public private(set) var inscriptionIDsWithBundledPhoto: Set<String> = []
     public private(set) var inscriptionThumbnailURLs: [String: URL] = [:]
+    public private(set) var inscriptionDefaultThumbnailKinds: [String: DefaultThumbnailKind] = [:]
     public var catalog: Catalog? {
         if case .ready(let metadata) = phase {
             return metadata.catalog
@@ -68,6 +70,7 @@ public final class AppState {
         self.onBeforeFirstLoad = onBeforeFirstLoad
         self.savedDataURL = savedDataURL
         self.syncStateURL = syncStateURL
+        self.hasLoadedPhotos = (config.photosSubdirectory == nil)
 
         let loaded = SavedDataStore.load(from: savedDataURL)
         self.savedWords = loaded.savedWords
@@ -211,13 +214,20 @@ public final class AppState {
         inscriptionThumbnailURLs[inscriptionID]
     }
 
+    public func defaultThumbnailKind(for inscriptionID: String) -> DefaultThumbnailKind {
+        inscriptionDefaultThumbnailKinds[inscriptionID] ?? .other
+    }
+
     public func hasBundledPhoto(for inscriptionID: String) -> Bool {
         inscriptionIDsWithBundledPhoto.contains(inscriptionID)
     }
 
     /// Triggers or awaits the single background photo index load without blocking inscription text lists.
     public func ensurePhotosLoaded() async {
-        guard config.photosSubdirectory != nil else { return }
+        guard config.photosSubdirectory != nil else {
+            hasLoadedPhotos = true
+            return
+        }
         if photoStore != nil { return }
         let store = await startPhotoLoadIfNeeded().value
         applyLoadedPhotoStore(store)
@@ -228,6 +238,8 @@ public final class AppState {
         photoSummary = store.summary
         inscriptionIDsWithBundledPhoto = store.bundledPhotoIDs
         inscriptionThumbnailURLs = store.thumbnailURLs
+        inscriptionDefaultThumbnailKinds = store.defaultThumbnailKinds
+        hasLoadedPhotos = true
     }
 
     /// Resolves photo content for an inscription ID after the single background

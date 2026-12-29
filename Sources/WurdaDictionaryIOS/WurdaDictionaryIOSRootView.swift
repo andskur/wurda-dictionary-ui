@@ -40,6 +40,7 @@ public struct WurdaDictionaryIOSRootView: View {
             }
         }
         .wurdaAppConfig(appState.config)
+        .environment(\.wurdaDefaultThumbnailBundle, .module)
         .task {
             if watchSyncBridge == nil {
                 let bridge = WatchSavedWordsSyncBridge(appState: appState)

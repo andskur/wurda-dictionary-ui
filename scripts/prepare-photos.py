@@ -23,6 +23,11 @@ from typing import Any
 
 from PIL import Image, features
 
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+from default_thumbnails import VALID_KINDS, classify_default_thumbnail
+
 ARCHIVE_URL = (
     "https://github.com/andskur/wurda-inscriptions/releases/download/"
     "photos-2026.12.28-2/wurda-inscription-photos-2026.12.28-2.tar"
@@ -260,6 +265,17 @@ def _build_tar_member_map(tar: tarfile.TarFile) -> dict[str, tarfile.TarInfo]:
     return members
 
 
+def read_inscription_metadata(path: Path | None) -> dict[str, dict[str, Any]]:
+    if path is None:
+        return {}
+    if not path.is_file():
+        raise PrepareError(f"Inscription metadata file not found: {path}")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise PrepareError(f"Inscription metadata must be a JSON object: {path}")
+    return raw
+
+
 def prepare_photos(
     *,
     archive_path: Path,
@@ -276,6 +292,7 @@ def prepare_photos(
     thumb_size: int = THUMB_SIZE,
     thumb_quality: int | None = None,
     max_thumb_bytes: int | None = DEFAULT_MAX_THUMB_BYTES,
+    inscription_metadata: dict[str, dict[str, Any]] | None = None,
     expected_archive_bytes: int = ARCHIVE_BYTES,
     expected_archive_sha256: str = ARCHIVE_SHA256,
 ) -> dict[str, Any]:
@@ -474,7 +491,23 @@ def prepare_photos(
                 f"{max_thumb_bytes} bytes ({max_thumb_bytes / 1_000_000:.2f} MB)"
             )
 
-        output_index = {
+        default_thumbs: dict[str, str] = {}
+        default_thumb_counts = {k: 0 for k in VALID_KINDS}
+        default_thumb_no_photo_counts = {k: 0 for k in VALID_KINDS}
+        if inscription_metadata is not None:
+            for ins_id in sorted(inscription_ids):
+                meta = inscription_metadata.get(ins_id) or {}
+                kind = classify_default_thumbnail(
+                    meta.get("material_type_en"),
+                    meta.get("object_type_en"),
+                )
+                default_thumbs[ins_id] = kind
+                default_thumb_counts[kind] += 1
+                entry_info = kept_inscriptions.get(ins_id)
+                if not entry_info or entry_info.get("thumb") is None:
+                    default_thumb_no_photo_counts[kind] += 1
+
+        output_index: dict[str, Any] = {
             "format_version": 1,
             "version": version,
             "counts": {
@@ -486,6 +519,8 @@ def prepare_photos(
             },
             "inscriptions": kept_inscriptions,
         }
+        if default_thumbs:
+            output_index["default_thumbs"] = default_thumbs
         index_bytes = json.dumps(
             output_index, ensure_ascii=False, separators=(",", ":")
         ).encode("utf-8")
@@ -528,6 +563,8 @@ def prepare_photos(
         "image_bytes": total_image_bytes,
         "index_bytes": len(index_bytes),
         "total_bytes": total_bytes,
+        "default_thumb_counts": default_thumb_counts if inscription_metadata is not None else None,
+        "default_thumb_no_photo_counts": default_thumb_no_photo_counts if inscription_metadata is not None else None,
     }
     print(
         f"Prepared {out_dir}: {local_photo_count} photos across "
@@ -536,6 +573,14 @@ def prepare_photos(
         f"{remote_only_photo_count} remote-only refs, "
         f"{total_bytes} bytes ({total_bytes / 1_000_000:.2f} MB)"
     )
+    if inscription_metadata is not None:
+        print(
+            "Default thumbnail kinds (all / no local thumb): "
+            + ", ".join(
+                f"{k}={default_thumb_counts[k]}/{default_thumb_no_photo_counts[k]}"
+                for k in VALID_KINDS
+            )
+        )
     return summary
 
 
@@ -545,6 +590,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--mode", choices=("copy", "avif"), required=True)
     parser.add_argument("--inscription-ids", type=Path, required=True)
+    parser.add_argument(
+        "--inscription-metadata",
+        type=Path,
+        default=None,
+        help="Optional JSON mapping inscription ID to {material_type_en, object_type_en} for default drawings.",
+    )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
         "--archive-cache",
@@ -586,6 +637,11 @@ def main(argv: list[str] | None = None) -> int:
             download_archive(ARCHIVE_URL, archive_path, ARCHIVE_BYTES, ARCHIVE_SHA256)
 
         inscription_ids = read_inscription_ids(args.inscription_ids)
+        inscription_metadata = (
+            read_inscription_metadata(args.inscription_metadata)
+            if args.inscription_metadata is not None
+            else None
+        )
         prepare_photos(
             archive_path=archive_path,
             inscription_ids=inscription_ids,
@@ -601,6 +657,7 @@ def main(argv: list[str] | None = None) -> int:
             thumb_size=args.thumb_size,
             thumb_quality=args.thumb_quality,
             max_thumb_bytes=args.max_thumb_bytes,
+            inscription_metadata=inscription_metadata,
         )
         return 0
     except PrepareError as exc:
