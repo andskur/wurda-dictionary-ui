@@ -473,6 +473,8 @@ public struct InscriptionsListView: View {
         return InscriptionListRowView(
             item: item,
             thumbnailURL: appState.inscriptionThumbnailURL(for: item.id),
+            defaultKind: appState.defaultThumbnailKind(for: item.id),
+            isPhotosIndexReady: appState.hasLoadedPhotos,
             hasPhoto: appState.hasBundledPhoto(for: item.id),
             runicFontName: rowFontName,
             thumbnailSize: 66,

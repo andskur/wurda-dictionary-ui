@@ -157,6 +157,70 @@ class PreparePhotosTests(unittest.TestCase):
         self.assertEqual(thumb_meta["sha256"], sha256(thumb_path.read_bytes()))
         self.assertIsNone(out_index["inscriptions"]["og-136"]["thumb"])
 
+    def test_writes_default_thumbs_from_inscription_metadata(self) -> None:
+        img1 = make_webp_bytes((400, 400))
+        inscriptions = {
+            "dr-42": {
+                "signum": "DR 42",
+                "photos": [sample_photo("dr-42-1.webp", img1)],
+                "link": None,
+            },
+            "dr-1": {
+                "signum": "DR 1",
+                "photos": [],
+                "link": {"label": "National Museum of Denmark", "url": "https://example.org/dr-1"},
+            },
+        }
+        tar_path = self.root / "fixture.tar"
+        size, digest = build_fixture_tar(tar_path, inscriptions, {"dr-42-1.webp": img1})
+        out_dir = self.root / "Photos"
+        metadata = {
+            "dr-42": {"material_type_en": "stone", "object_type_en": "runestone"},
+            "dr-1": {"material_type_en": "stone", "object_type_en": "runestone"},
+            "n-611": {"material_type_en": "wood", "object_type_en": "stick"},
+            "g-388": {"material_type_en": "metal", "object_type_en": "brooch"},
+            "n-469": {"material_type_en": "plaster", "object_type_en": "wall inscription"},
+            "missing-1": {},
+        }
+
+        summary = MODULE.prepare_photos(
+            archive_path=tar_path,
+            inscription_ids=set(metadata.keys()),
+            out_dir=out_dir,
+            mode="copy",
+            expected_photos=1,
+            expected_inscriptions_with_photos=1,
+            expected_links_only=1,
+            max_bytes=500_000,
+            max_dim=800,
+            quality=50,
+            workers=1,
+            inscription_metadata=metadata,
+            expected_archive_bytes=size,
+            expected_archive_sha256=digest,
+        )
+
+        self.assertEqual(
+            summary["default_thumb_counts"],
+            {"stone": 2, "wood": 1, "metal": 1, "other": 2},
+        )
+        self.assertEqual(
+            summary["default_thumb_no_photo_counts"],
+            {"stone": 1, "wood": 1, "metal": 1, "other": 2},
+        )
+        out_index = json.loads((out_dir / "photos.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            out_index["default_thumbs"],
+            {
+                "dr-1": "stone",
+                "dr-42": "stone",
+                "g-388": "metal",
+                "missing-1": "other",
+                "n-469": "other",
+                "n-611": "wood",
+            },
+        )
+
     def test_avif_mode_resizes_reencodes_and_keeps_remote_only(self) -> None:
         img1 = make_webp_bytes((1200, 900), (180, 160, 140))
         inscriptions = {

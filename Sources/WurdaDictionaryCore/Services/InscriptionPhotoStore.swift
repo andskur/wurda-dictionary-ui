@@ -45,6 +45,23 @@ public enum InscriptionPhotoContent: Equatable, Sendable {
     case none
 }
 
+/// Kind of default vector drawing shown for an inscription with no local photo.
+public enum DefaultThumbnailKind: String, Codable, Sendable, Equatable, CaseIterable {
+    case stone
+    case wood
+    case metal
+    case other
+
+    public var assetName: String {
+        switch self {
+        case .stone: return "DefaultThumbStone"
+        case .wood: return "DefaultThumbWood"
+        case .metal: return "DefaultThumbMetal"
+        case .other: return "DefaultThumbOther"
+        }
+    }
+}
+
 /// Summary statistics computed once from a bundled `photos.json`.
 public struct InscriptionPhotoSummary: Equatable, Sendable {
     public let version: String
@@ -192,21 +209,28 @@ public actor InscriptionPhotoStore {
     public nonisolated let summary: InscriptionPhotoSummary?
     public nonisolated let bundledPhotoIDs: Set<String>
     public nonisolated let thumbnailURLs: [String: URL]
+    public nonisolated let defaultThumbnailKinds: [String: DefaultThumbnailKind]
 
     public init(
         collection: InscriptionPhotos?,
         summary: InscriptionPhotoSummary?,
         bundledPhotoIDs: Set<String> = [],
-        thumbnailURLs: [String: URL] = [:]
+        thumbnailURLs: [String: URL] = [:],
+        defaultThumbnailKinds: [String: DefaultThumbnailKind] = [:]
     ) {
         self.collection = collection
         self.summary = summary
         self.bundledPhotoIDs = bundledPhotoIDs
         self.thumbnailURLs = thumbnailURLs
+        self.defaultThumbnailKinds = defaultThumbnailKinds
     }
 
     public nonisolated func thumbnailURL(for inscriptionID: String) -> URL? {
         thumbnailURLs[inscriptionID]
+    }
+
+    public nonisolated func defaultThumbnailKind(for inscriptionID: String) -> DefaultThumbnailKind {
+        defaultThumbnailKinds[inscriptionID] ?? .other
     }
 
     public static let empty = InscriptionPhotoStore(collection: nil, summary: nil)
@@ -248,7 +272,8 @@ public actor InscriptionPhotoStore {
             collection: collection,
             summary: parsed.summary,
             bundledPhotoIDs: parsed.bundledPhotoIDs,
-            thumbnailURLs: parsed.thumbnailURLs
+            thumbnailURLs: parsed.thumbnailURLs,
+            defaultThumbnailKinds: parsed.defaultThumbnailKinds
         )
         #endif
     }
@@ -272,12 +297,19 @@ public actor InscriptionPhotoStore {
             let thumb: RawThumb?
         }
         let inscriptions: [String: RawEntry]
+        let defaultThumbs: [String: String]?
+
+        private enum CodingKeys: String, CodingKey {
+            case inscriptions
+            case defaultThumbs = "default_thumbs"
+        }
     }
 
     private struct ParsedIndex {
         let summary: InscriptionPhotoSummary
         let bundledPhotoIDs: Set<String>
         let thumbnailURLs: [String: URL]
+        let defaultThumbnailKinds: [String: DefaultThumbnailKind]
     }
 
     private static func validatedThumbURL(for relativePath: String, in folderURL: URL) -> URL? {
@@ -345,6 +377,14 @@ public actor InscriptionPhotoStore {
             }
         }
 
+        var defaultThumbnailKinds: [String: DefaultThumbnailKind] = [:]
+        if let rawDefaults = decoded.defaultThumbs {
+            defaultThumbnailKinds.reserveCapacity(rawDefaults.count)
+            for (insID, rawKind) in rawDefaults {
+                defaultThumbnailKinds[insID] = DefaultThumbnailKind(rawValue: rawKind) ?? .other
+            }
+        }
+
         let summary = InscriptionPhotoSummary(
             version: version,
             photoCount: photoCount,
@@ -355,7 +395,8 @@ public actor InscriptionPhotoStore {
         return ParsedIndex(
             summary: summary,
             bundledPhotoIDs: bundledPhotoIDs,
-            thumbnailURLs: thumbnailURLs
+            thumbnailURLs: thumbnailURLs,
+            defaultThumbnailKinds: defaultThumbnailKinds
         )
     }
 }

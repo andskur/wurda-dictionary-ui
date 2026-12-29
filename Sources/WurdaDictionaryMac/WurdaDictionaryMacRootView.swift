@@ -42,6 +42,7 @@ public struct WurdaDictionaryMacRootView: View {
             }
         }
         .wurdaAppConfig(appState.config)
+        .environment(\.wurdaDefaultThumbnailBundle, .module)
         .task {
             await appState.startIfNeeded()
         }

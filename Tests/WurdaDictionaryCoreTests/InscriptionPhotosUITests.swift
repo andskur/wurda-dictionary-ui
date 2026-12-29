@@ -449,6 +449,72 @@ struct InscriptionPhotosUITests {
         #expect(store.thumbnailURL(for: "bad-thumb") == nil)
     }
 
+    @Test("Store parses default_thumbs with safe fallback to other when missing or unknown")
+    func storeDefaultThumbnailKinds() throws {
+        let folder = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data([0x01]).write(to: folder.appendingPathComponent("dr-42-1.webp"))
+
+        let json = """
+        {
+          "format_version": 1,
+          "version": "2026.12.28-2",
+          "counts": {"photos": 1, "inscriptions_with_photos": 1, "links": 0},
+          "inscriptions": {
+            "dr-42": {
+              "signum": "DR 42",
+              "photos": [{
+                "file": "dr-42-1.webp", "remote_url": null, "width": 600, "height": 800,
+                "kind": "photo", "licence": "CC BY-SA 4.0",
+                "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+                "source_name": "National Museum of Denmark",
+                "source_url": "https://samlinger.natmus.dk/do/asset/1",
+                "changes": "resized", "also_shows": []
+              }],
+              "link": null
+            }
+          },
+          "default_thumbs": {
+            "dr-1": "stone",
+            "n-611": "wood",
+            "g-388": "metal",
+            "n-469": "other",
+            "weird-1": "glass"
+          }
+        }
+        """
+        try writeJSON(json, to: folder)
+
+        let store = InscriptionPhotoStore.loadFromFolder(folder)
+        #expect(store.defaultThumbnailKind(for: "dr-1") == .stone)
+        #expect(store.defaultThumbnailKind(for: "n-611") == .wood)
+        #expect(store.defaultThumbnailKind(for: "g-388") == .metal)
+        #expect(store.defaultThumbnailKind(for: "n-469") == .other)
+        #expect(store.defaultThumbnailKind(for: "weird-1") == .other)
+        #expect(store.defaultThumbnailKind(for: "unlisted") == .other)
+        #expect(DefaultThumbnailKind.stone.assetName == "DefaultThumbStone")
+        #expect(DefaultThumbnailKind.wood.assetName == "DefaultThumbWood")
+        #expect(DefaultThumbnailKind.metal.assetName == "DefaultThumbMetal")
+        #expect(DefaultThumbnailKind.other.assetName == "DefaultThumbOther")
+
+        // Accessibility label stays strictly tied to real photos (not default drawings).
+        let dummy = InscriptionSummary(
+            id: "dr-1",
+            signum: "DR 1",
+            findPlace: InscriptionFindPlace(place: "Haddeby", parish: nil, district: nil, municipality: nil, country: "DE"),
+            objectTypeSv: "runsten",
+            objectTypeEn: "runestone",
+            dating: InscriptionDatingInfo(text: "Viking Age", period: "", yearFrom: nil, yearTo: nil),
+            transliteration: "test",
+            runes: nil,
+            runesReason: "no_certain_runes",
+            attestsCount: 1,
+            runeVariant: nil
+        )
+        let label = InscriptionRowFormatter.accessibilityLabel(for: dummy, hasPhoto: false)
+        #expect(!label.contains("has a photo"))
+    }
+
     @Test("Thumbnail cache is separate from page photo cache")
     func thumbnailCacheIndependentFromPageCache() async throws {
         let folder = try makeTempFolder()

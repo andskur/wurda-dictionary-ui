@@ -503,6 +503,8 @@ public struct WordPageView: View {
                                 #endif
                                 InscriptionThumbnailView(
                                     thumbnailURL: appState.inscriptionThumbnailURL(for: att.inscriptionId),
+                                    defaultKind: appState.defaultThumbnailKind(for: att.inscriptionId),
+                                    isPhotosIndexReady: appState.hasLoadedPhotos,
                                     size: thumbSize
                                 )
                             }
