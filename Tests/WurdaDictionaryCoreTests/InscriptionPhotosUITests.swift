@@ -336,6 +336,167 @@ struct InscriptionPhotosUITests {
         #expect(max(decoded.width, decoded.height) <= 256)
     }
 
+    @Test("Store exposes bundled photo IDs and validated thumbnail URLs, excluding remote-only and missing thumbs")
+    func storeBundledPhotoIDsAndThumbnails() throws {
+        let folder = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let thumbsDir = folder.appendingPathComponent("thumbs", isDirectory: true)
+        try FileManager.default.createDirectory(at: thumbsDir, withIntermediateDirectories: true)
+
+        try Data([0x01]).write(to: folder.appendingPathComponent("dr-42-1.webp"))
+        try Data([0x02]).write(to: thumbsDir.appendingPathComponent("dr-42.webp"))
+        try Data([0x03]).write(to: folder.appendingPathComponent("dr-draw-1.webp"))
+        // Intentionally do NOT write thumbs/dr-draw.webp (missing thumb file).
+        try Data([0x04]).write(to: folder.appendingPathComponent("dr-legacy-1.webp"))
+        try Data([0x05]).write(to: folder.appendingPathComponent("dr-copy-1.webp"))
+        try Data([0x06]).write(to: thumbsDir.appendingPathComponent("dr-copy.webp"))
+
+        let json = """
+        {
+          "format_version": 1,
+          "version": "2026.12.28-2",
+          "counts": {"photos": 4, "inscriptions_with_photos": 4, "links": 1, "thumbs": 2},
+          "inscriptions": {
+            "dr-42": {
+              "signum": "DR 42",
+              "photos": [{
+                "file": "dr-42-1.webp", "remote_url": null, "width": 600, "height": 800,
+                "kind": "photo", "licence": "CC BY-SA 4.0",
+                "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+                "source_name": "National Museum of Denmark",
+                "source_url": "https://samlinger.natmus.dk/do/asset/1",
+                "changes": "resized", "also_shows": []
+              }],
+              "link": null,
+              "thumb": {"file": "thumbs/dr-42.webp"}
+            },
+            "dr-draw": {
+              "signum": "DR 126",
+              "photos": [{
+                "file": "dr-draw-1.webp", "remote_url": null, "width": 500, "height": 700,
+                "kind": "drawing", "licence": "Public Domain Mark 1.0",
+                "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+                "source_name": "National Museum of Denmark",
+                "source_url": "https://samlinger.natmus.dk/do/asset/2",
+                "changes": "resized", "also_shows": []
+              }],
+              "link": null,
+              "thumb": {"file": "thumbs/dr-draw.webp"}
+            },
+            "dr-legacy": {
+              "signum": "DR 1",
+              "photos": [{
+                "file": "dr-legacy-1.webp", "remote_url": null, "width": 500, "height": 500,
+                "kind": "photo", "licence": "CC0 1.0",
+                "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+                "source_name": "National Museum of Denmark",
+                "source_url": "https://samlinger.natmus.dk/do/asset/3",
+                "changes": "resized", "also_shows": []
+              }],
+              "link": null
+            },
+            "dr-copy": {
+              "signum": "DR 12",
+              "photos": [{
+                "file": "dr-copy-1.webp", "remote_url": null, "width": 800, "height": 600,
+                "kind": "copy", "licence": "CC BY-SA 4.0",
+                "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+                "source_name": "National Museum of Denmark",
+                "source_url": "https://samlinger.natmus.dk/do/asset/4",
+                "changes": "resized", "also_shows": []
+              }],
+              "link": null,
+              "thumb": {"file": "thumbs/dr-copy.webp"}
+            },
+            "u-933": {
+              "signum": "U 933",
+              "photos": [{
+                "file": null, "remote_url": "https://upload.wikimedia.org/wikipedia/commons/1/13/U933.jpg",
+                "width": 231, "height": 435, "kind": "photo", "licence": "CC BY-SA 3.0",
+                "licence_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+                "source_name": "Wikimedia Commons",
+                "source_url": "https://commons.wikimedia.org/wiki/File:U933.jpg",
+                "changes": "unchanged", "also_shows": []
+              }],
+              "link": null,
+              "thumb": null
+            },
+            "bad-thumb": {
+              "signum": "X 2",
+              "photos": [{
+                "file": "dr-42-1.webp", "remote_url": null, "width": 600, "height": 800,
+                "kind": "photo", "licence": "CC0 1.0",
+                "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+                "source_name": "Test", "source_url": "https://example.org/x2",
+                "changes": "resized", "also_shows": []
+              }],
+              "link": null,
+              "thumb": {"file": "thumbs/../dr-42-1.webp"}
+            }
+          }
+        }
+        """
+        try writeJSON(json, to: folder)
+
+        let store = InscriptionPhotoStore.loadFromFolder(folder)
+        #expect(store.bundledPhotoIDs == Set(["dr-42", "dr-draw", "dr-legacy", "dr-copy", "bad-thumb"]))
+        #expect(!store.bundledPhotoIDs.contains("u-933"))
+        #expect(store.thumbnailURL(for: "dr-42")?.lastPathComponent == "dr-42.webp")
+        #expect(store.thumbnailURL(for: "dr-copy")?.lastPathComponent == "dr-copy.webp")
+        #expect(store.thumbnailURL(for: "dr-draw") == nil)
+        #expect(store.thumbnailURL(for: "dr-legacy")?.lastPathComponent == "dr-legacy-1.webp")
+        #expect(store.thumbnailURL(for: "u-933") == nil)
+        #expect(store.thumbnailURL(for: "bad-thumb") == nil)
+    }
+
+    @Test("Thumbnail cache is separate from page photo cache")
+    func thumbnailCacheIndependentFromPageCache() async throws {
+        let folder = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fileURL = folder.appendingPathComponent("thumb-source.png")
+
+        let width = 300
+        let height = 300
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let ctx = try #require(CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.setFillColor(red: 0.2, green: 0.5, blue: 0.7, alpha: 1.0)
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let image = try #require(ctx.makeImage())
+        let dest = try #require(CGImageDestinationCreateWithURL(
+            fileURL as CFURL,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        ))
+        CGImageDestinationAddImage(dest, image, nil)
+        #expect(CGImageDestinationFinalize(dest))
+
+        let pageCache = InscriptionPhotoImageCache(countLimit: 4, totalCostLimitBytes: 4 * 1024 * 1024)
+        let thumbCache = InscriptionThumbnailImageCache(countLimit: 10, totalCostLimitBytes: 2 * 1024 * 1024)
+        pageCache.clear()
+        thumbCache.clear()
+
+        let pageDecoded = try #require(await pageCache.image(for: fileURL, maxPixelSize: 256))
+        #expect(max(pageDecoded.width, pageDecoded.height) <= 256)
+        let thumbDecoded = try #require(await thumbCache.image(for: fileURL, maxPixelSize: 132))
+        #expect(max(thumbDecoded.width, thumbDecoded.height) <= 144)
+        #expect(thumbCache.cachedImage(for: fileURL, maxPixelSize: 132) != nil)
+
+        pageCache.clear()
+        #expect(thumbCache.cachedImage(for: fileURL, maxPixelSize: 132) != nil)
+
+        thumbCache.clear()
+        #expect(thumbCache.cachedImage(for: fileURL, maxPixelSize: 132) == nil)
+    }
+
     @Test("Photo viewer gesture rules keep zoomed drags as pan and resolve unzoomed swipes")
     func photoViewerGestureDecisions() {
         let size = CGSize(width: 400, height: 800)

@@ -592,8 +592,51 @@ struct WurdaDictionaryCoreTests {
         )
         #expect(InscriptionFilterHelper.filteredInscriptions([viking, gotland], query: "", selectedChipKey: "viking-age", selectedCountry: nil, config: corpusCfg).map(\.signum) == ["U 316"])
         #expect(InscriptionFilterHelper.filteredInscriptions([viking, gotland], query: "", selectedChipKey: "gotland-medieval", selectedCountry: nil, config: corpusCfg).map(\.signum) == ["G 1"])
+        #expect(InscriptionFilterHelper.filteredInscriptions([viking, gotland], query: "", selectedChipKey: nil, selectedCountry: nil, config: corpusCfg, withPhotoOnly: true, photoIDs: ["g-1"]).map(\.signum) == ["G 1"])
+        #expect(InscriptionFilterHelper.filteredInscriptions([viking, gotland], query: "", selectedChipKey: "viking-age", selectedCountry: nil, config: corpusCfg, withPhotoOnly: true, photoIDs: ["g-1"]).isEmpty)
+        #expect(InscriptionFilterHelper.filteredInscriptions([dr, ir], query: "jelling", selectedChipKey: nil, selectedCountry: "DK", config: cfg, withPhotoOnly: true, photoIDs: ["DR 42"]).map(\.id) == ["DR 42"])
+        #expect(InscriptionFilterHelper.filteredInscriptions([dr, ir], query: "dublin", selectedChipKey: nil, selectedCountry: "IE", config: cfg, withPhotoOnly: true, photoIDs: ["DR 42"]).isEmpty)
+        #expect(InscriptionFilterHelper.countSummary(shown: 3400, total: 3400) == "3,400 inscriptions, all attested")
+        #expect(InscriptionFilterHelper.countSummary(shown: 1731, total: 3400) == "1,731 of 3,400 inscriptions, all attested")
+        #expect(InscriptionFilterHelper.countSummary(shown: 1, total: 1) == "1 inscription, all attested")
         #expect(InscriptionFilterHelper.emptyStateMessage(query: "", hasActiveFilter: true) == "No inscriptions matched these filters.")
         #expect(InscriptionFilterHelper.emptyStateMessage(query: "xyz", hasActiveFilter: false) == "No inscriptions matched \u{201C}xyz\u{201D}.")
+        #expect(InscriptionFilterHelper.emptyStateMessage(query: "xyz", hasActiveFilter: true, withPhotoOnly: true) == "No inscription with a photo matches.")
+    }
+
+    @Test("InscriptionRowFormatter builds metadata line and accessibility label")
+    func inscriptionRowFormatterMetadataAndLabel() {
+        let full = InscriptionSummary(
+            id: "dr-42",
+            signum: "DR 42",
+            findPlace: InscriptionFindPlace(place: "Jelling", parish: nil, district: nil, municipality: nil, country: "DK"),
+            objectTypeSv: nil,
+            objectTypeEn: "runestone",
+            dating: InscriptionDatingInfo(text: "Viking Age", period: "viking-age", yearFrom: 965, yearTo: 965),
+            transliteration: "haraltr",
+            runes: "ᚼᛅᚱᛅᛚᛏᚱ",
+            attestsCount: 0
+        )
+        #expect(InscriptionRowFormatter.metadataLine(for: full) == "Runestone \u{00B7} Jelling, Denmark \u{00B7} Viking Age")
+        let withPhotoLabel = InscriptionRowFormatter.accessibilityLabel(for: full, hasPhoto: true)
+        #expect(withPhotoLabel.contains("DR 42"))
+        #expect(withPhotoLabel.contains("has a photo"))
+        let withoutPhotoLabel = InscriptionRowFormatter.accessibilityLabel(for: full, hasPhoto: false)
+        #expect(!withoutPhotoLabel.contains("has a photo"))
+
+        let sparse = InscriptionSummary(
+            id: "n-1",
+            signum: "N 1",
+            findPlace: InscriptionFindPlace(place: nil, parish: nil, district: nil, municipality: nil, country: nil),
+            objectTypeSv: nil,
+            objectTypeEn: "?",
+            dating: InscriptionDatingInfo(text: "", period: "", yearFrom: nil, yearTo: nil),
+            transliteration: "",
+            runes: nil,
+            attestsCount: 0
+        )
+        #expect(InscriptionRowFormatter.metadataLine(for: sparse).isEmpty)
+        #expect(InscriptionRowFormatter.accessibilityLabel(for: sparse, hasPhoto: false).contains("N 1"))
     }
 
     @Test("MoreMenuVisibility follows configured iosTabs")

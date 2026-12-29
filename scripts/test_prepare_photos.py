@@ -131,17 +131,31 @@ class PreparePhotosTests(unittest.TestCase):
         )
 
         self.assertEqual(summary["photos"], 1)
+        self.assertEqual(summary["thumbs"], 1)
         self.assertTrue((out_dir / "dr-12-1.webp").is_file())
         self.assertFalse((out_dir / "ex-1.webp").exists())
         self.assertEqual((out_dir / "dr-12-1.webp").read_bytes(), img1)
 
+        thumb_path = out_dir / "thumbs" / "dr-12.webp"
+        self.assertTrue(thumb_path.is_file())
+        with Image.open(thumb_path) as decoded:
+            decoded.load()
+            self.assertEqual(decoded.size, (200, 200))
+        self.assertFalse((out_dir / "thumbs" / "og-136.webp").exists())
+
         out_index = json.loads((out_dir / "photos.json").read_text(encoding="utf-8"))
         self.assertEqual(out_index["format_version"], 1)
+        self.assertEqual(out_index["counts"]["thumbs"], 1)
         self.assertEqual(set(out_index["inscriptions"].keys()), {"dr-12", "og-136"})
         photo_meta = out_index["inscriptions"]["dr-12"]["photos"][0]
         self.assertEqual(photo_meta["kind"], "copy")
         self.assertEqual(photo_meta["also_shows"], ["U 2"])
         self.assertEqual(photo_meta["sha256"], sha256(img1))
+        thumb_meta = out_index["inscriptions"]["dr-12"]["thumb"]
+        self.assertEqual(thumb_meta["file"], "thumbs/dr-12.webp")
+        self.assertEqual(thumb_meta["bytes"], thumb_path.stat().st_size)
+        self.assertEqual(thumb_meta["sha256"], sha256(thumb_path.read_bytes()))
+        self.assertIsNone(out_index["inscriptions"]["og-136"]["thumb"])
 
     def test_avif_mode_resizes_reencodes_and_keeps_remote_only(self) -> None:
         img1 = make_webp_bytes((1200, 900), (180, 160, 140))
@@ -178,13 +192,22 @@ class PreparePhotosTests(unittest.TestCase):
         )
 
         self.assertEqual(summary["remote_only"], 1)
+        self.assertEqual(summary["thumbs"], 1)
         avif_path = out_dir / "dr-42-1.avif"
         self.assertTrue(avif_path.is_file())
         with Image.open(avif_path) as decoded:
             decoded.load()
             self.assertEqual(decoded.size, (800, 600))
 
+        thumb_path = out_dir / "thumbs" / "dr-42.avif"
+        self.assertTrue(thumb_path.is_file())
+        with Image.open(thumb_path) as decoded:
+            decoded.load()
+            self.assertEqual(decoded.size, (200, 200))
+        self.assertFalse((out_dir / "thumbs" / "u-933.avif").exists())
+
         out_index = json.loads((out_dir / "photos.json").read_text(encoding="utf-8"))
+        self.assertEqual(out_index["counts"]["thumbs"], 1)
         meta = out_index["inscriptions"]["dr-42"]["photos"][0]
         self.assertEqual(meta["file"], "dr-42-1.avif")
         self.assertEqual(meta["width"], 800)
@@ -194,9 +217,15 @@ class PreparePhotosTests(unittest.TestCase):
         self.assertEqual(meta["changes"], "resized")
         self.assertEqual(meta["also_shows"], ["U 2"])
 
+        thumb_meta = out_index["inscriptions"]["dr-42"]["thumb"]
+        self.assertEqual(thumb_meta["file"], "thumbs/dr-42.avif")
+        self.assertEqual(thumb_meta["bytes"], thumb_path.stat().st_size)
+        self.assertEqual(thumb_meta["sha256"], sha256(thumb_path.read_bytes()))
+
         remote = out_index["inscriptions"]["u-933"]["photos"][0]
         self.assertIsNone(remote["file"])
         self.assertEqual(remote["source_name"], "Wikimedia Commons")
+        self.assertIsNone(out_index["inscriptions"]["u-933"]["thumb"])
 
     def test_rejects_bad_archive_checksum(self) -> None:
         img1 = make_webp_bytes((100, 100))
@@ -322,6 +351,57 @@ class PreparePhotosTests(unittest.TestCase):
                 expected_inscriptions_with_photos=1,
                 expected_links_only=0,
                 max_bytes=10,
+                max_dim=800,
+                quality=50,
+                workers=1,
+                expected_archive_bytes=size,
+                expected_archive_sha256=digest,
+            )
+
+    def test_rejects_thumb_size_limit(self) -> None:
+        img1 = make_webp_bytes((400, 300))
+        tar_path = self.root / "fixture.tar"
+        size, digest = build_fixture_tar(
+            tar_path,
+            {"dr-42": {"signum": "DR 42", "photos": [sample_photo("dr-42-1.webp", img1)], "link": None}},
+            {"dr-42-1.webp": img1},
+        )
+        with self.assertRaisesRegex(MODULE.PrepareError, "Prepared thumbnails are"):
+            MODULE.prepare_photos(
+                archive_path=tar_path,
+                inscription_ids={"dr-42"},
+                out_dir=self.root / "Photos",
+                mode="copy",
+                expected_photos=1,
+                expected_inscriptions_with_photos=1,
+                expected_links_only=0,
+                max_bytes=None,
+                max_dim=800,
+                quality=50,
+                workers=1,
+                max_thumb_bytes=10,
+                expected_archive_bytes=size,
+                expected_archive_sha256=digest,
+            )
+
+    def test_rejects_unsafe_inscription_id_for_thumb(self) -> None:
+        img1 = make_webp_bytes((200, 200))
+        tar_path = self.root / "fixture.tar"
+        size, digest = build_fixture_tar(
+            tar_path,
+            {"../escape": {"signum": "BAD 1", "photos": [sample_photo("bad-1.webp", img1)], "link": None}},
+            {"bad-1.webp": img1},
+        )
+        with self.assertRaisesRegex(MODULE.PrepareError, "Unsafe inscription id"):
+            MODULE.prepare_photos(
+                archive_path=tar_path,
+                inscription_ids={"../escape"},
+                out_dir=self.root / "Photos",
+                mode="copy",
+                expected_photos=1,
+                expected_inscriptions_with_photos=1,
+                expected_links_only=0,
+                max_bytes=None,
                 max_dim=800,
                 quality=50,
                 workers=1,

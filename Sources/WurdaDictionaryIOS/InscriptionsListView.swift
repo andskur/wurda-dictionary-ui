@@ -187,9 +187,13 @@ public struct InscriptionsListView: View {
 
     @Environment(\.wurdaAccent) private var accent
     @State private var allInscriptions: [InscriptionSummary] = []
+    @State private var filteredInscriptions: [InscriptionSummary] = []
+    @State private var scopeTotalCount = 0
+    @State private var availableCountries: [String] = []
     @State private var query = ""
     @State private var selectedChipKey: String?
     @State private var selectedCountry: String?
+    @State private var withPhotoOnly = false
     @State private var isLoading = true
     @State private var loadError: String?
 
@@ -212,8 +216,8 @@ public struct InscriptionsListView: View {
         self._selectedChipKey = State(initialValue: appState.config.inscriptionFilterChips.first?.key)
     }
 
-    private var availableCountries: [String] {
-        InscriptionFilterHelper.availableCountries(in: allInscriptions)
+    private var showsPhotoFilter: Bool {
+        appState.config.photosSubdirectory != nil || !appState.inscriptionIDsWithBundledPhoto.isEmpty
     }
 
     private var defaultRunicFontName: String? {
@@ -225,6 +229,9 @@ public struct InscriptionsListView: View {
     }
 
     private var hasActiveFilter: Bool {
+        if withPhotoOnly {
+            return true
+        }
         if let key = selectedChipKey,
            let chip = appState.config.inscriptionFilterChips.first(where: { $0.key == key }),
            let prefix = chip.corpusPrefix, !prefix.isEmpty {
@@ -233,13 +240,21 @@ public struct InscriptionsListView: View {
         return selectedCountry != nil
     }
 
-    private var filteredInscriptions: [InscriptionSummary] {
-        InscriptionFilterHelper.filteredInscriptions(
+    private func recomputeFilteredInscriptions() {
+        let scoped = InscriptionFilterHelper.scopedInscriptions(
+            allInscriptions,
+            selectedChipKey: selectedChipKey,
+            config: appState.config
+        )
+        scopeTotalCount = scoped.count
+        filteredInscriptions = InscriptionFilterHelper.filteredInscriptions(
             allInscriptions,
             query: query,
             selectedChipKey: selectedChipKey,
             selectedCountry: selectedCountry,
-            config: appState.config
+            config: appState.config,
+            withPhotoOnly: withPhotoOnly,
+            photoIDs: appState.inscriptionIDsWithBundledPhoto
         )
     }
 
@@ -255,13 +270,18 @@ public struct InscriptionsListView: View {
                 )
                 .submitLabel(.search)
 
-                if !appState.config.inscriptionFilterChips.isEmpty || (appState.config.showInscriptionCountryFilter && availableCountries.count > 1) {
+                if !appState.config.inscriptionFilterChips.isEmpty
+                    || showsPhotoFilter
+                    || (appState.config.showInscriptionCountryFilter && availableCountries.count > 1) {
                     filterControls
                 }
 
-                Text("\(AppFormatting.formatCount(filteredInscriptions.count)) of \(AppFormatting.formatCount(allInscriptions.isEmpty ? metadata.inscriptionCount : allInscriptions.count)) inscriptions")
-                    .font(WurdaTypography.small)
-                    .foregroundStyle(WurdaColor.textSecondary)
+                Text(InscriptionFilterHelper.countSummary(
+                    shown: filteredInscriptions.count,
+                    total: allInscriptions.isEmpty ? metadata.inscriptionCount : scopeTotalCount
+                ))
+                .font(WurdaTypography.small)
+                .foregroundStyle(WurdaColor.textSecondary)
 
                 if isLoading {
                     ProgressView("Loading inscriptions...")
@@ -272,10 +292,28 @@ public struct InscriptionsListView: View {
                         .font(WurdaTypography.body)
                         .foregroundStyle(accent.accent)
                 } else if filteredInscriptions.isEmpty {
-                    Text(InscriptionFilterHelper.emptyStateMessage(query: query, hasActiveFilter: hasActiveFilter))
+                    VStack(alignment: .leading, spacing: WurdaSpace.s2) {
+                        Text(InscriptionFilterHelper.emptyStateMessage(
+                            query: query,
+                            hasActiveFilter: hasActiveFilter,
+                            withPhotoOnly: withPhotoOnly
+                        ))
                         .font(WurdaTypography.body)
                         .foregroundStyle(WurdaColor.textSecondary)
-                        .padding(.vertical, WurdaSpace.s4)
+
+                        if withPhotoOnly {
+                            Button("Turn off With photo") {
+                                withPhotoOnly = false
+                            }
+                            .font(WurdaTypography.small.weight(.semibold))
+                            .foregroundStyle(accent.accent)
+                            .frame(minHeight: WurdaLayout.minTouchTarget, alignment: .leading)
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("inscriptions-turn-off-with-photo")
+                            .wurdaPointerHover()
+                        }
+                    }
+                    .padding(.vertical, WurdaSpace.s4)
                 } else {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(filteredInscriptions.enumerated()), id: \.element.id) { idx, item in
@@ -333,6 +371,11 @@ public struct InscriptionsListView: View {
         .task {
             await loadInscriptions()
         }
+        .onChange(of: query) { _, _ in recomputeFilteredInscriptions() }
+        .onChange(of: selectedChipKey) { _, _ in recomputeFilteredInscriptions() }
+        .onChange(of: selectedCountry) { _, _ in recomputeFilteredInscriptions() }
+        .onChange(of: withPhotoOnly) { _, _ in recomputeFilteredInscriptions() }
+        .onChange(of: appState.inscriptionIDsWithBundledPhoto) { _, _ in recomputeFilteredInscriptions() }
         .onDisappear {
             KeyboardDismissal.dismiss()
         }
@@ -364,9 +407,34 @@ public struct InscriptionsListView: View {
                     .wurdaPointerHover()
                 }
 
+                if showsPhotoFilter {
+                    Button {
+                        withPhotoOnly.toggle()
+                    } label: {
+                        Text("With photo")
+                            .font(WurdaTypography.small.weight(.semibold))
+                            .foregroundStyle(withPhotoOnly ? accent.onAccent : WurdaColor.textPrimary)
+                            .padding(.horizontal, WurdaSpace.s3)
+                            .frame(minHeight: 34)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(withPhotoOnly ? accent.accent : WurdaColor.bgCard)
+                            )
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .stroke(withPhotoOnly ? accent.accent : WurdaColor.border, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(withPhotoOnly ? [.isButton, .isSelected] : [.isButton])
+                    .accessibilityValue(withPhotoOnly ? "On" : "Off")
+                    .accessibilityIdentifier("inscriptions-with-photo-filter")
+                    .wurdaPointerHover()
+                }
+
                 if appState.config.showInscriptionCountryFilter && availableCountries.count > 1 {
                     Menu {
-                        Button("All countries") {
+                        Button("All regions") {
                             selectedCountry = nil
                         }
                         ForEach(availableCountries, id: \.self) { code in
@@ -376,7 +444,7 @@ public struct InscriptionsListView: View {
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Text(selectedCountry.map { AppFormatting.countryName($0) } ?? "Country")
+                            Text(selectedCountry.map { AppFormatting.countryName($0) } ?? "Region")
                             Image(systemName: "chevron.down")
                                 .font(.caption2.weight(.semibold))
                         }
@@ -393,6 +461,7 @@ public struct InscriptionsListView: View {
                                 .stroke(selectedCountry == nil ? WurdaColor.border : accent.accent, lineWidth: 1)
                         )
                     }
+                    .accessibilityIdentifier("inscriptions-region-filter")
                     .wurdaPointerHover()
                 }
             }
@@ -400,61 +469,25 @@ public struct InscriptionsListView: View {
     }
 
     private func inscriptionRow(_ item: InscriptionSummary) -> some View {
-        let title = item.findPlace.place.flatMap { place in
-            if let obj = item.objectTypeEn {
-                return "\(place) \(obj)"
-            }
-            return place
-        } ?? item.objectTypeEn ?? item.signum
-        let place = AppFormatting.formatSummaryFindPlace(signum: item.signum, findPlace: item.findPlace)
-        let dating = AppFormatting.formatDatingEn(item.dating.text)
-        let meta = [item.signum, place.isEmpty ? nil : place, dating.isEmpty ? nil : dating]
-            .compactMap { $0 }
-            .joined(separator: " \u{00B7} ")
-
         let rowFontName = appState.config.inscriptionRunicFontName(runeVariant: item.runeVariant, fallback: defaultRunicFontName)
-
-        return VStack(alignment: .leading, spacing: WurdaSpace.s1) {
-            HStack(alignment: .firstTextBaseline, spacing: WurdaSpace.s2) {
-                Text(title)
-                    .font(WurdaTypography.bodySemibold)
-                    .foregroundStyle(WurdaColor.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: WurdaSpace.s2)
-                LabelPill(.attested)
-            }
-
-            if let runes = item.runes?.trimmingCharacters(in: .whitespacesAndNewlines), !runes.isEmpty {
-                Text(runes)
-                    .wurdaRunicFont(baseSize: WurdaFontMetrics.bodySize, relativeTo: .body, fontName: rowFontName)
-                    .foregroundStyle(WurdaColor.textPrimary)
-                    .lineLimit(2)
-            } else {
-                let cleanTranslit = AppFormatting.cleanRundataText(item.transliteration)
-                if !cleanTranslit.isEmpty {
-                    Text(cleanTranslit)
-                        .font(WurdaTypography.body)
-                        .foregroundStyle(WurdaColor.textPrimary)
-                        .lineLimit(2)
-                }
-                Text(AppFormatting.formatNoRunesReason(item.runesReason))
-                    .font(WurdaTypography.small)
-                    .foregroundStyle(WurdaColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Text(meta)
-                .font(WurdaTypography.small)
-                .foregroundStyle(WurdaColor.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, minHeight: WurdaLayout.minTouchTarget, alignment: .leading)
+        return InscriptionListRowView(
+            item: item,
+            thumbnailURL: appState.inscriptionThumbnailURL(for: item.id),
+            hasPhoto: appState.hasBundledPhoto(for: item.id),
+            runicFontName: rowFontName,
+            thumbnailSize: 66,
+            runesFontSize: WurdaFontMetrics.bodySize,
+            isCompactSidebar: false
+        )
         .padding(.vertical, WurdaSpace.s3)
     }
 
     private func loadInscriptions() async {
         isLoading = true
         loadError = nil
+        if appState.config.photosSubdirectory != nil {
+            Task { await appState.ensurePhotosLoaded() }
+        }
         guard let engine = appState.engine else {
             loadError = "Dictionary engine is unavailable."
             isLoading = false
@@ -463,6 +496,8 @@ public struct InscriptionsListView: View {
         do {
             let result = try await engine.inscriptions()
             allInscriptions = result.inscriptions
+            availableCountries = InscriptionFilterHelper.availableCountries(in: result.inscriptions)
+            recomputeFilteredInscriptions()
             if let first = filteredInscriptions.first ?? result.inscriptions.first {
                 onDefaultInscription?(first.id)
             }

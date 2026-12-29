@@ -25,11 +25,15 @@ from PIL import Image, features
 
 ARCHIVE_URL = (
     "https://github.com/andskur/wurda-inscriptions/releases/download/"
-    "photos-2026.12.25-5/wurda-inscription-photos-2026.12.25-5.tar"
+    "photos-2026.12.28-2/wurda-inscription-photos-2026.12.28-2.tar"
 )
-ARCHIVE_FILENAME = "wurda-inscription-photos-2026.12.25-5.tar"
-ARCHIVE_BYTES = 220_805_120
-ARCHIVE_SHA256 = "f17178bcc482ec94d5266db437047c912d35502119930051b8e55eeacc092e9e"
+ARCHIVE_FILENAME = "wurda-inscription-photos-2026.12.28-2.tar"
+ARCHIVE_BYTES = 299_284_480
+ARCHIVE_SHA256 = "79e67c6c17ea90637e9824a92a9dd85d390b3cdc0e7ed1d02d17a8cec3a0f42f"
+
+THUMB_SIZE = 200
+DEFAULT_MAX_THUMB_BYTES = 10_000_000
+DEFAULT_WEBP_THUMB_QUALITY = 75
 
 ALLOWED_LICENCE_PATTERNS = (
     re.compile(r"^Public domain$"),
@@ -181,6 +185,43 @@ def _encode_one_avif(
     return out_bytes, out_w, out_h, resized
 
 
+def _encode_one_thumb(
+    task: tuple[str, bytes, str, int, int]
+) -> tuple[str, str, bytes, str]:
+    inscription_id, raw_bytes, mode, thumb_size, thumb_quality = task
+    with Image.open(io.BytesIO(raw_bytes)) as img:
+        img.load()
+        has_alpha = img.mode in ("RGBA", "LA") or (
+            img.mode == "P" and "transparency" in img.info
+        )
+        converted = img.convert("RGBA" if has_alpha else "RGB")
+        w, h = converted.size
+        side = min(w, h)
+        left = (w - side) // 2
+        top = (h - side) // 2
+        square = converted.crop((left, top, left + side, top + side))
+        if square.size != (thumb_size, thumb_size):
+            square = square.resize((thumb_size, thumb_size), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        if mode == "avif":
+            square.save(buf, format="AVIF", quality=thumb_quality)
+            ext = "avif"
+        elif mode == "copy":
+            square.save(buf, format="WEBP", quality=thumb_quality)
+            ext = "webp"
+        else:
+            raise PrepareError(f"Unsupported mode: {mode}")
+        out_bytes = buf.getvalue()
+
+    with Image.open(io.BytesIO(out_bytes)) as check:
+        check.load()
+        if check.size != (thumb_size, thumb_size):
+            raise PrepareError(
+                f"{inscription_id}: encoded thumb size mismatch: got {check.size}, expected {(thumb_size, thumb_size)}"
+            )
+    return inscription_id, f"thumbs/{inscription_id}.{ext}", out_bytes, sha256_bytes(out_bytes)
+
+
 def _process_local_photo_task(
     task: tuple[str, str, bytes, str, int, int]
 ) -> tuple[str, str, bytes, int, int, str, bool]:
@@ -232,6 +273,9 @@ def prepare_photos(
     max_dim: int,
     quality: int,
     workers: int,
+    thumb_size: int = THUMB_SIZE,
+    thumb_quality: int | None = None,
+    max_thumb_bytes: int | None = DEFAULT_MAX_THUMB_BYTES,
     expected_archive_bytes: int = ARCHIVE_BYTES,
     expected_archive_sha256: str = ARCHIVE_SHA256,
 ) -> dict[str, Any]:
@@ -239,6 +283,14 @@ def prepare_photos(
         raise PrepareError("Pillow in this environment does not have AVIF support enabled.")
     if mode == "copy" and not features.check("webp"):
         raise PrepareError("Pillow in this environment does not have WebP support enabled.")
+    if thumb_size <= 0:
+        raise PrepareError(f"Invalid thumb_size: {thumb_size}")
+
+    effective_thumb_quality = (
+        thumb_quality
+        if thumb_quality is not None
+        else (quality if mode == "avif" else DEFAULT_WEBP_THUMB_QUALITY)
+    )
 
     verify_archive(archive_path, expected_archive_bytes, expected_archive_sha256)
 
@@ -263,6 +315,7 @@ def prepare_photos(
         kept_inscriptions: dict[str, Any] = {}
         tasks: list[tuple[str, str, bytes, str, int, int]] = []
         task_refs: list[tuple[str, int, dict[str, Any]]] = []
+        thumb_tasks: list[tuple[str, bytes, str, int, int]] = []
 
         local_photo_count = 0
         remote_only_photo_count = 0
@@ -279,6 +332,7 @@ def prepare_photos(
 
             new_photos: list[dict[str, Any]] = []
             has_local = False
+            first_local_bytes: bytes | None = None
 
             for p_idx, photo in enumerate(raw_photos):
                 validate_photo_metadata(ins_id, photo)
@@ -314,6 +368,11 @@ def prepare_photos(
                             f"(got {actual_sha}, expected {expected_photo_sha})"
                         )
 
+                if first_local_bytes is None:
+                    if not is_safe_filename(ins_id):
+                        raise PrepareError(f"Unsafe inscription id for thumbnail: {ins_id!r}")
+                    first_local_bytes = raw_bytes
+
                 has_local = True
                 local_photo_count += 1
                 new_photos.append(new_photo)
@@ -322,6 +381,8 @@ def prepare_photos(
 
             if has_local:
                 inscriptions_with_local_photos += 1
+                assert first_local_bytes is not None
+                thumb_tasks.append((ins_id, first_local_bytes, mode, thumb_size, effective_thumb_quality))
             elif link is not None:
                 if not is_https_url(link.get("url")) or not isinstance(link.get("label"), str) or not link["label"].strip():
                     raise PrepareError(f"{ins_id}: invalid link entry {link!r}")
@@ -332,6 +393,7 @@ def prepare_photos(
                     "signum": entry["signum"],
                     "photos": new_photos,
                     "link": link,
+                    "thumb": None,
                 }
 
     if expected_photos is not None and local_photo_count != expected_photos:
@@ -358,8 +420,14 @@ def prepare_photos(
         if workers > 1 and mode == "avif" and len(tasks) > 1:
             with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as executor:
                 results = list(executor.map(_process_local_photo_task, tasks))
+                thumb_results = list(executor.map(_encode_one_thumb, thumb_tasks))
+        elif workers > 1 and len(thumb_tasks) > 1:
+            results = [_process_local_photo_task(t) for t in tasks]
+            with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as executor:
+                thumb_results = list(executor.map(_encode_one_thumb, thumb_tasks))
         else:
             results = [_process_local_photo_task(t) for t in tasks]
+            thumb_results = [_encode_one_thumb(t) for t in thumb_tasks]
 
         total_image_bytes = 0
         for (ins_id, _p_idx, new_photo), (res_id, out_name, out_bytes, out_w, out_h, out_sha, resized) in zip(
@@ -383,6 +451,29 @@ def prepare_photos(
             new_photo["sha256"] = out_sha
             new_photo["changes"] = _updated_changes(new_photo["changes"], mode, resized)
 
+        total_thumb_bytes = 0
+        if thumb_results:
+            thumbs_dir = tmp_dir / "thumbs"
+            thumbs_dir.mkdir(exist_ok=True)
+            for ins_id, rel_path, thumb_bytes, thumb_sha in thumb_results:
+                thumb_name = Path(rel_path).name
+                if rel_path != f"thumbs/{thumb_name}" or not is_safe_filename(thumb_name):
+                    raise PrepareError(f"{ins_id}: unsafe thumb path {rel_path!r}")
+                (thumbs_dir / thumb_name).write_bytes(thumb_bytes)
+                total_thumb_bytes += len(thumb_bytes)
+                kept_inscriptions[ins_id]["thumb"] = {
+                    "file": rel_path,
+                    "bytes": len(thumb_bytes),
+                    "sha256": thumb_sha,
+                }
+
+        if max_thumb_bytes is not None and total_thumb_bytes > max_thumb_bytes:
+            raise PrepareError(
+                f"Prepared thumbnails are {total_thumb_bytes} bytes "
+                f"({total_thumb_bytes / 1_000_000:.2f} MB), exceeding limit of "
+                f"{max_thumb_bytes} bytes ({max_thumb_bytes / 1_000_000:.2f} MB)"
+            )
+
         output_index = {
             "format_version": 1,
             "version": version,
@@ -391,6 +482,7 @@ def prepare_photos(
                 "inscriptions_with_photos": inscriptions_with_local_photos,
                 "links": links_only_count,
                 "remote_only": remote_only_photo_count,
+                "thumbs": len(thumb_results),
             },
             "inscriptions": kept_inscriptions,
         }
@@ -398,7 +490,7 @@ def prepare_photos(
             output_index, ensure_ascii=False, separators=(",", ":")
         ).encode("utf-8")
         (tmp_dir / "photos.json").write_bytes(index_bytes)
-        total_bytes = total_image_bytes + len(index_bytes)
+        total_bytes = total_image_bytes + total_thumb_bytes + len(index_bytes)
 
         if max_bytes is not None and total_bytes > max_bytes:
             raise PrepareError(
@@ -431,13 +523,16 @@ def prepare_photos(
         "inscriptions_with_photos": inscriptions_with_local_photos,
         "links_only": links_only_count,
         "remote_only": remote_only_photo_count,
+        "thumbs": len(thumb_results),
+        "thumb_bytes": total_thumb_bytes,
         "image_bytes": total_image_bytes,
         "index_bytes": len(index_bytes),
         "total_bytes": total_bytes,
     }
     print(
         f"Prepared {out_dir}: {local_photo_count} photos across "
-        f"{inscriptions_with_local_photos} inscriptions, {links_only_count} link-only, "
+        f"{inscriptions_with_local_photos} inscriptions, {len(thumb_results)} thumbs "
+        f"({total_thumb_bytes / 1_000_000:.2f} MB), {links_only_count} link-only, "
         f"{remote_only_photo_count} remote-only refs, "
         f"{total_bytes} bytes ({total_bytes / 1_000_000:.2f} MB)"
     )
@@ -469,6 +564,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-bytes", type=int, default=None)
     parser.add_argument("--max-dim", type=int, default=800)
     parser.add_argument("--quality", type=int, default=50)
+    parser.add_argument("--thumb-size", type=int, default=THUMB_SIZE)
+    parser.add_argument("--thumb-quality", type=int, default=None)
+    parser.add_argument("--max-thumb-bytes", type=int, default=DEFAULT_MAX_THUMB_BYTES)
     parser.add_argument(
         "--workers",
         type=int,
@@ -500,6 +598,9 @@ def main(argv: list[str] | None = None) -> int:
             max_dim=args.max_dim,
             quality=args.quality,
             workers=args.workers,
+            thumb_size=args.thumb_size,
+            thumb_quality=args.thumb_quality,
+            max_thumb_bytes=args.max_thumb_bytes,
         )
         return 0
     except PrepareError as exc:

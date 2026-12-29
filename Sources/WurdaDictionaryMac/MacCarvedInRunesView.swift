@@ -13,9 +13,13 @@ public struct MacCarvedInRunesView: View {
 
     @Environment(\.wurdaAccent) private var accent
     @State private var allInscriptions: [InscriptionSummary] = []
+    @State private var filteredInscriptions: [InscriptionSummary] = []
+    @State private var scopeTotalCount = 0
+    @State private var availableCountries: [String] = []
     @State private var query = ""
     @State private var selectedChipKey: String?
     @State private var selectedCountry: String?
+    @State private var withPhotoOnly = false
     @State private var isLoading = true
     @State private var loadError: String?
     @FocusState private var isSearchFocused: Bool
@@ -45,11 +49,14 @@ public struct MacCarvedInRunesView: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var availableCountries: [String] {
-        InscriptionFilterHelper.availableCountries(in: allInscriptions)
+    private var showsPhotoFilter: Bool {
+        appState.config.photosSubdirectory != nil || !appState.inscriptionIDsWithBundledPhoto.isEmpty
     }
 
     private var hasActiveFilter: Bool {
+        if withPhotoOnly {
+            return true
+        }
         if let key = selectedChipKey,
            let chip = appState.config.inscriptionFilterChips.first(where: { $0.key == key }),
            let prefix = chip.corpusPrefix, !prefix.isEmpty {
@@ -64,13 +71,21 @@ public struct MacCarvedInRunesView: View {
         return FeaturedContent.carvedInRunes(config: appState.config).compactMap { byID[$0.entryId] }
     }
 
-    private var filteredInscriptions: [InscriptionSummary] {
-        InscriptionFilterHelper.filteredInscriptions(
+    private func recomputeFilteredInscriptions() {
+        let scoped = InscriptionFilterHelper.scopedInscriptions(
+            allInscriptions,
+            selectedChipKey: selectedChipKey,
+            config: appState.config
+        )
+        scopeTotalCount = scoped.count
+        filteredInscriptions = InscriptionFilterHelper.filteredInscriptions(
             allInscriptions,
             query: query,
             selectedChipKey: selectedChipKey,
             selectedCountry: selectedCountry,
-            config: appState.config
+            config: appState.config,
+            withPhotoOnly: withPhotoOnly,
+            photoIDs: appState.inscriptionIDsWithBundledPhoto
         )
     }
 
@@ -88,6 +103,11 @@ public struct MacCarvedInRunesView: View {
         .task {
             await loadInscriptions()
         }
+        .onChange(of: query) { _, _ in recomputeFilteredInscriptions() }
+        .onChange(of: selectedChipKey) { _, _ in recomputeFilteredInscriptions() }
+        .onChange(of: selectedCountry) { _, _ in recomputeFilteredInscriptions() }
+        .onChange(of: withPhotoOnly) { _, _ in recomputeFilteredInscriptions() }
+        .onChange(of: appState.inscriptionIDsWithBundledPhoto) { _, _ in recomputeFilteredInscriptions() }
         .onChange(of: macModel.focusSearchNonce) { _, _ in
             isSearchFocused = true
         }
@@ -104,13 +124,18 @@ public struct MacCarvedInRunesView: View {
                 )
                 .accessibilityIdentifier("mac-carved-search-field")
 
-                if !appState.config.inscriptionFilterChips.isEmpty || (appState.config.showInscriptionCountryFilter && availableCountries.count > 1) {
+                if !appState.config.inscriptionFilterChips.isEmpty
+                    || showsPhotoFilter
+                    || (appState.config.showInscriptionCountryFilter && availableCountries.count > 1) {
                     filterControls
                 }
 
-                Text("\(AppFormatting.formatCount(filteredInscriptions.count)) of \(AppFormatting.formatCount(allInscriptions.isEmpty ? metadata.inscriptionCount : allInscriptions.count)) inscriptions")
-                    .font(WurdaTypography.small)
-                    .foregroundStyle(WurdaColor.textSecondary)
+                Text(InscriptionFilterHelper.countSummary(
+                    shown: filteredInscriptions.count,
+                    total: allInscriptions.isEmpty ? metadata.inscriptionCount : scopeTotalCount
+                ))
+                .font(WurdaTypography.small)
+                .foregroundStyle(WurdaColor.textSecondary)
             }
             .padding(.horizontal, WurdaSpace.s3)
             .padding(.top, WurdaSpace.s3)
@@ -178,10 +203,26 @@ public struct MacCarvedInRunesView: View {
                             .foregroundStyle(accent.accent)
                             .padding(WurdaSpace.s2)
                     } else if filteredInscriptions.isEmpty {
-                        Text(InscriptionFilterHelper.emptyStateMessage(query: query, hasActiveFilter: hasActiveFilter))
+                        VStack(alignment: .leading, spacing: WurdaSpace.s2) {
+                            Text(InscriptionFilterHelper.emptyStateMessage(
+                                query: query,
+                                hasActiveFilter: hasActiveFilter,
+                                withPhotoOnly: withPhotoOnly
+                            ))
                             .font(WurdaTypography.body)
                             .foregroundStyle(WurdaColor.textSecondary)
-                            .padding(WurdaSpace.s2)
+
+                            if withPhotoOnly {
+                                Button("Turn off With photo") {
+                                    withPhotoOnly = false
+                                }
+                                .font(WurdaTypography.small.weight(.semibold))
+                                .foregroundStyle(accent.accent)
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("inscriptions-turn-off-with-photo")
+                            }
+                        }
+                        .padding(WurdaSpace.s2)
                     } else {
                         ForEach(filteredInscriptions, id: \.id) { item in
                             inscriptionRow(item)
@@ -225,9 +266,33 @@ public struct MacCarvedInRunesView: View {
                     .buttonStyle(.plain)
                 }
 
+                if showsPhotoFilter {
+                    Button {
+                        withPhotoOnly.toggle()
+                    } label: {
+                        Text("With photo")
+                            .font(WurdaTypography.small.weight(.semibold))
+                            .foregroundStyle(withPhotoOnly ? accent.onAccent : WurdaColor.textPrimary)
+                            .padding(.horizontal, WurdaSpace.s2 + 2)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(withPhotoOnly ? accent.accent : WurdaColor.bgCard)
+                            )
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .stroke(withPhotoOnly ? accent.accent : WurdaColor.border, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(withPhotoOnly ? [.isButton, .isSelected] : [.isButton])
+                    .accessibilityValue(withPhotoOnly ? "On" : "Off")
+                    .accessibilityIdentifier("inscriptions-with-photo-filter")
+                }
+
                 if appState.config.showInscriptionCountryFilter && availableCountries.count > 1 {
                     Menu {
-                        Button("All countries") {
+                        Button("All regions") {
                             selectedCountry = nil
                         }
                         ForEach(availableCountries, id: \.self) { code in
@@ -236,7 +301,7 @@ public struct MacCarvedInRunesView: View {
                             }
                         }
                     } label: {
-                        Text(selectedCountry.map { AppFormatting.countryName($0) } ?? "Country")
+                        Text(selectedCountry.map { AppFormatting.countryName($0) } ?? "Region")
                             .font(WurdaTypography.small.weight(.semibold))
                             .foregroundStyle(selectedCountry == nil ? WurdaColor.textPrimary : accent.accent)
                             .padding(.horizontal, WurdaSpace.s2 + 2)
@@ -250,64 +315,28 @@ public struct MacCarvedInRunesView: View {
                                     .stroke(selectedCountry == nil ? WurdaColor.border : accent.accent, lineWidth: 1)
                             )
                     }
+                    .accessibilityIdentifier("inscriptions-region-filter")
                 }
             }
         }
     }
 
     private func inscriptionRow(_ item: InscriptionSummary) -> some View {
-        let title = item.findPlace.place.flatMap { place in
-            if let obj = item.objectTypeEn {
-                return "\(place) \(obj)"
-            }
-            return place
-        } ?? item.objectTypeEn ?? item.signum
-        let place = AppFormatting.formatSummaryFindPlace(signum: item.signum, findPlace: item.findPlace)
-        let dating = AppFormatting.formatDatingEn(item.dating.text)
-        let meta = [item.signum, place.isEmpty ? nil : place, dating.isEmpty ? nil : dating]
-            .compactMap { $0 }
-            .joined(separator: " \u{00B7} ")
         let isSelected = macModel.carvedHistory.current == .inscription(item.id)
         let rowFontName = appState.config.inscriptionRunicFontName(runeVariant: item.runeVariant, fallback: defaultRunicFontName)
 
         return Button {
             macModel.carvedHistory.open(.inscription(item.id))
         } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: WurdaSpace.s2) {
-                    Text(title)
-                        .font(WurdaTypography.bodySemibold)
-                        .foregroundStyle(WurdaColor.textPrimary)
-                        .lineLimit(1)
-                    Spacer(minLength: WurdaSpace.s1)
-                    LabelPill(.attested)
-                }
-
-                if let runes = item.runes?.trimmingCharacters(in: .whitespacesAndNewlines), !runes.isEmpty {
-                    Text(runes)
-                        .wurdaRunicFont(baseSize: 13, relativeTo: .body, fontName: rowFontName)
-                        .foregroundStyle(WurdaColor.textPrimary)
-                        .lineLimit(1)
-                } else {
-                    let cleanTranslit = AppFormatting.cleanRundataText(item.transliteration)
-                    if !cleanTranslit.isEmpty {
-                        Text(cleanTranslit)
-                            .font(WurdaTypography.small)
-                            .foregroundStyle(WurdaColor.textPrimary)
-                            .lineLimit(1)
-                    }
-                    Text(AppFormatting.formatNoRunesReason(item.runesReason))
-                        .font(WurdaTypography.label)
-                        .foregroundStyle(WurdaColor.textSecondary)
-                        .lineLimit(2)
-                }
-
-                Text(meta)
-                    .font(WurdaTypography.small)
-                    .foregroundStyle(WurdaColor.textSecondary)
-                    .lineLimit(2)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            InscriptionListRowView(
+                item: item,
+                thumbnailURL: appState.inscriptionThumbnailURL(for: item.id),
+                hasPhoto: appState.hasBundledPhoto(for: item.id),
+                runicFontName: rowFontName,
+                thumbnailSize: 48,
+                runesFontSize: 13,
+                isCompactSidebar: true
+            )
             .padding(.horizontal, WurdaSpace.s2)
             .padding(.vertical, WurdaSpace.s2)
             .background {
@@ -372,6 +401,9 @@ public struct MacCarvedInRunesView: View {
     private func loadInscriptions() async {
         isLoading = true
         loadError = nil
+        if appState.config.photosSubdirectory != nil {
+            Task { await appState.ensurePhotosLoaded() }
+        }
         guard let engine = appState.engine else {
             loadError = "Dictionary engine is unavailable."
             isLoading = false
@@ -380,6 +412,8 @@ public struct MacCarvedInRunesView: View {
         do {
             let result = try await engine.inscriptions()
             allInscriptions = result.inscriptions
+            availableCountries = InscriptionFilterHelper.availableCountries(in: result.inscriptions)
+            recomputeFilteredInscriptions()
             let hasFilterConfig = !appState.config.inscriptionFilterChips.isEmpty || appState.config.showInscriptionCountryFilter
             let pool = hasFilterConfig
                 ? (filteredInscriptions.isEmpty ? result.inscriptions : filteredInscriptions)
