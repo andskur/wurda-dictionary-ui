@@ -95,6 +95,41 @@ struct WurdaDictionaryMacTests {
         #expect(history.goForward() == .inscription("DR 12"))
     }
 
+    @Test("MacNavigationHistory tracks independent scroll offsets per step across back/forward and duplicate destinations")
+    func navigationHistoryScrollOffsets() {
+        var history = MacNavigationHistory()
+        history.seedIfEmpty(.word("a"))
+        let stepA1 = history.currentEntryID!
+        history.updateScrollOffset(420, forEntryID: stepA1)
+
+        history.open(.word("b"))
+        let stepB = history.currentEntryID!
+        #expect(stepB != stepA1)
+        #expect(history.currentScrollOffsetY == 0)
+        history.updateScrollOffset(910, forEntryID: stepB)
+
+        history.open(.word("a"))
+        let stepA2 = history.currentEntryID!
+        #expect(stepA2 != stepA1)
+        #expect(history.currentScrollOffsetY == 0)
+        history.updateScrollOffset(125, forEntryID: stepA2)
+
+        #expect(history.goBack() == .word("b"))
+        #expect(history.currentEntryID == stepB)
+        #expect(history.currentScrollOffsetY == 910)
+
+        #expect(history.goBack() == .word("a"))
+        #expect(history.currentEntryID == stepA1)
+        #expect(history.currentScrollOffsetY == 420)
+
+        #expect(history.goForward() == .word("b"))
+        #expect(history.currentScrollOffsetY == 910)
+
+        #expect(history.goForward() == .word("a"))
+        #expect(history.currentEntryID == stepA2)
+        #expect(history.currentScrollOffsetY == 125)
+    }
+
     @Test("WurdaDictionaryMacRootView exposes expected default window size")
     @MainActor
     func defaultWindowSize() {

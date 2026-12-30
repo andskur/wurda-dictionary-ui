@@ -78,6 +78,7 @@ public struct MacWordsSectionView: View {
                 .background(WurdaColor.bgPage)
 
             detailPane
+                .environment(\.macScrollRestoration, macModel.scrollRestorationContext(forSection: .words))
                 .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
                 .background(WurdaColor.bgPage)
         }

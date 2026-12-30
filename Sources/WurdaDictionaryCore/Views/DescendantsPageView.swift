@@ -6,6 +6,13 @@ import WurdaDesignUI
 /// Shared full descendants tree page reusable on iPhone, iPad, and Mac.
 public struct DescendantsPageView: View {
     @Environment(\.wurdaAccent) private var accent
+    @Environment(\.macScrollRestoration) private var macScrollRestoration
+
+    private struct DescendantsLoadKey: Equatable, Sendable {
+        let entryID: String
+        let packGeneration: Int
+    }
+
     @Bindable var appState: AppState
     let entryID: String
     let lemma: String
@@ -14,6 +21,7 @@ public struct DescendantsPageView: View {
     let maxWidth: CGFloat
 
     @State private var result: DescendantsResult?
+    @State private var loadGate = ScreenLoadGate<DescendantsLoadKey>()
     @State private var isLoading = true
     @State private var loadError: String?
 
@@ -81,25 +89,45 @@ public struct DescendantsPageView: View {
             .padding(.vertical, WurdaSpace.s3)
             .frame(maxWidth: maxWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
+            .macScrollRestorationBridge(
+                context: macScrollRestoration,
+                localContentReady: !isLoading && result != nil
+            )
         }
         .background(WurdaColor.bgPage)
-        .task(id: entryID) {
+        .task(id: DescendantsLoadKey(entryID: entryID, packGeneration: appState.packGeneration)) {
             await loadDescendants()
         }
     }
 
     private func loadDescendants() async {
-        isLoading = true
+        let key = DescendantsLoadKey(entryID: entryID, packGeneration: appState.packGeneration)
+        if !loadGate.shouldLoad(for: key) {
+            isLoading = false
+            return
+        }
+        if loadGate.shouldClearExistingContent(for: key) {
+            result = nil
+            isLoading = true
+        } else if result == nil {
+            isLoading = true
+        }
         loadError = nil
         guard let engine = appState.engine else {
             loadError = "Dictionary engine is unavailable."
+            loadGate.markFailed(for: key)
             isLoading = false
             return
         }
         do {
-            result = try await engine.descendants(entryID)
+            let loaded = try await engine.descendants(entryID)
+            guard !Task.isCancelled else { return }
+            result = loaded
+            loadGate.markLoaded(for: key)
         } catch {
+            guard !Task.isCancelled else { return }
             loadError = "Could not load descendants."
+            loadGate.markFailed(for: key)
         }
         isLoading = false
     }

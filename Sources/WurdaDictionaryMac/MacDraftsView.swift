@@ -126,6 +126,7 @@ private struct MacDraftEditorView: View {
 
     @Environment(\.wurdaAccent) private var accent
     @State private var draft: DraftRecord?
+    @State private var lastSyncedPackGeneration: Int = -1
     @State private var renderedRunes = ""
     @State private var runeCount = 0
     @State private var sharedInscriptions: [DraftHelpers.SharedInscriptionMatch] = []
@@ -286,7 +287,15 @@ private struct MacDraftEditorView: View {
         }
         .task(id: draftID) {
             if let existing = appState.drafts.first(where: { $0.id == draftID }) {
+                if let current = draft,
+                   existing.name == current.name,
+                   existing.separator == current.separator,
+                   existing.items == current.items,
+                   appState.packGeneration == lastSyncedPackGeneration {
+                    return
+                }
                 draft = existing
+                lastSyncedPackGeneration = appState.packGeneration
                 scheduleRecompute(existing)
             }
         }

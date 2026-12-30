@@ -8,6 +8,13 @@ import WurdaDesignUI
 public struct WordPageView: View {
     @Environment(\.wurdaAccent) private var accent
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.macScrollRestoration) private var macScrollRestoration
+
+    private struct WordLoadKey: Equatable, Sendable {
+        let entryIDOrLemma: String
+        let languageCode: String
+        let packGeneration: Int
+    }
 
     @Bindable var appState: AppState
     let entryIDOrLemma: String
@@ -22,6 +29,7 @@ public struct WordPageView: View {
     @State private var ambiguous: [EntrySummary] = []
     @State private var paradigmData: ParadigmGridBuilder.ViewData?
     @State private var descendantsResult: DescendantsResult?
+    @State private var loadGate = ScreenLoadGate<WordLoadKey>()
     @State private var isLoading = true
     @State private var loadError: String?
     @State private var showWhyRunes = false
@@ -89,6 +97,10 @@ public struct WordPageView: View {
                 .padding(.vertical, useTwoColumns ? WurdaSpace.s4 : WurdaSpace.s3)
                 .frame(maxWidth: useTwoColumns ? 1100 : 700, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .center)
+                .macScrollRestorationBridge(
+                    context: macScrollRestoration,
+                    localContentReady: !isLoading && (detail != nil || !ambiguous.isEmpty)
+                )
             }
             .scrollDismissesKeyboard(.immediately)
             .background(WurdaColor.bgPage)
@@ -98,7 +110,11 @@ public struct WordPageView: View {
                 draftFormPickerSheet(detail: detail, paradigmData: paradigmData)
             }
         }
-        .task(id: entryIDOrLemma) {
+        .task(id: WordLoadKey(
+            entryIDOrLemma: entryIDOrLemma,
+            languageCode: appState.config.languageCode,
+            packGeneration: appState.packGeneration
+        )) {
             await loadWord()
         }
     }
@@ -891,19 +907,37 @@ public struct WordPageView: View {
     }
 
     private func loadWord() async {
-        isLoading = true
+        let key = WordLoadKey(
+            entryIDOrLemma: entryIDOrLemma,
+            languageCode: appState.config.languageCode,
+            packGeneration: appState.packGeneration
+        )
+        if !loadGate.shouldLoad(for: key) {
+            isLoading = false
+            if let detail {
+                onLoadedDetail?(detail)
+            }
+            return
+        }
+
+        if loadGate.shouldClearExistingContent(for: key) {
+            ambiguous = []
+            detail = nil
+            paradigmData = nil
+            descendantsResult = nil
+            showWhyRunes = false
+            showDraftPicker = false
+            draftConfirmation = nil
+            onLoadedDetail?(nil)
+            isLoading = true
+        } else if detail == nil && ambiguous.isEmpty {
+            isLoading = true
+        }
         loadError = nil
-        ambiguous = []
-        detail = nil
-        paradigmData = nil
-        descendantsResult = nil
-        showWhyRunes = false
-        showDraftPicker = false
-        draftConfirmation = nil
-        onLoadedDetail?(nil)
 
         guard let engine = appState.engine else {
             loadError = "Dictionary engine is unavailable."
+            loadGate.markFailed(for: key)
             isLoading = false
             return
         }
@@ -913,24 +947,33 @@ public struct WordPageView: View {
             let result = try await engine.entry(
                 EntryRequest(idOrLemma: entryIDOrLemma, language: lookupLanguage, withRunes: true)
             )
+            guard !Task.isCancelled else { return }
             switch result {
             case .found(let found):
                 detail = found
+                ambiguous = []
+                loadGate.markLoaded(for: key)
                 onLoadedDetail?(found)
                 async let paradigmTask = try? engine.paradigm(found.id)
                 async let descendantsTask = try? engine.descendants(found.id)
                 let (paradigm, desc) = await (paradigmTask, descendantsTask)
+                guard !Task.isCancelled else { return }
                 if let paradigm {
                     paradigmData = ParadigmGridBuilder.build(rows: paradigm.rows)
                 }
                 descendantsResult = desc
             case .ambiguous(let summaries):
+                detail = nil
                 ambiguous = summaries
+                loadGate.markLoaded(for: key)
             case .unknown:
                 loadError = "This entry format is not supported by this version of the app."
+                loadGate.markFailed(for: key)
             }
         } catch {
+            guard !Task.isCancelled else { return }
             loadError = "Could not open this word."
+            loadGate.markFailed(for: key)
         }
         isLoading = false
     }

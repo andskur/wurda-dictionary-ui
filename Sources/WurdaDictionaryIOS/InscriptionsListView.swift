@@ -194,6 +194,7 @@ public struct InscriptionsListView: View {
     @State private var selectedChipKey: String?
     @State private var selectedCountry: String?
     @State private var withPhotoOnly = false
+    @State private var loadGate = ScreenLoadGate<Int>()
     @State private var isLoading = true
     @State private var loadError: String?
 
@@ -485,26 +486,44 @@ public struct InscriptionsListView: View {
     }
 
     private func loadInscriptions() async {
-        isLoading = true
+        let packGen = appState.packGeneration
+        if !loadGate.shouldLoad(for: packGen) {
+            isLoading = false
+            return
+        }
+        if loadGate.shouldClearExistingContent(for: packGen) {
+            allInscriptions = []
+            filteredInscriptions = []
+            availableCountries = []
+            scopeTotalCount = 0
+            isLoading = true
+        } else if allInscriptions.isEmpty {
+            isLoading = true
+        }
         loadError = nil
         if appState.config.photosSubdirectory != nil {
             Task { await appState.ensurePhotosLoaded() }
         }
         guard let engine = appState.engine else {
             loadError = "Dictionary engine is unavailable."
+            loadGate.markFailed(for: packGen)
             isLoading = false
             return
         }
         do {
             let result = try await engine.inscriptions()
+            guard !Task.isCancelled else { return }
             allInscriptions = result.inscriptions
             availableCountries = InscriptionFilterHelper.availableCountries(in: result.inscriptions)
             recomputeFilteredInscriptions()
+            loadGate.markLoaded(for: packGen)
             if let first = filteredInscriptions.first ?? result.inscriptions.first {
                 onDefaultInscription?(first.id)
             }
         } catch {
+            guard !Task.isCancelled else { return }
             loadError = "Could not load inscriptions."
+            loadGate.markFailed(for: packGen)
         }
         isLoading = false
     }

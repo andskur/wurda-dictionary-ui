@@ -9,10 +9,17 @@ public struct RunesReadView: View {
     @Bindable var appState: AppState
 
     @Environment(\.wurdaAccent) private var accent
+    private struct ReadKey: Equatable, Sendable {
+        let query: String
+        let pairing: String
+        let packGeneration: Int
+    }
+
     @State private var selectedPairingId: String
     @State private var runesInput: String
     @State private var readResult: ReadResult?
     @State private var errorMessage: String?
+    @State private var loadGate = ScreenLoadGate<ReadKey>()
     @State private var workTask: Task<Void, Never>?
 
     public init(appState: AppState, initialRunes: String? = nil) {
@@ -227,15 +234,19 @@ public struct RunesReadView: View {
     }
 
     private func runRead(immediate: Bool = false) {
-        workTask?.cancel()
         let query = trimmedRunes
         guard !query.isEmpty else {
+            workTask?.cancel()
+            loadGate.reset()
             readResult = nil
             errorMessage = nil
             return
         }
-        guard let engine = appState.engine else { return }
         let pairing = selectedPairingId
+        let key = ReadKey(query: query, pairing: pairing, packGeneration: appState.packGeneration)
+        guard loadGate.shouldLoad(for: key) else { return }
+        guard let engine = appState.engine else { return }
+        workTask?.cancel()
 
         workTask = Task {
             if !immediate {
@@ -251,9 +262,11 @@ public struct RunesReadView: View {
                 guard !Task.isCancelled else { return }
                 readResult = res
                 errorMessage = nil
+                loadGate.markLoaded(for: key)
             } catch {
                 guard !Task.isCancelled else { return }
                 readResult = nil
+                loadGate.markFailed(for: key)
                 errorMessage = "Could not read these runes."
             }
         }

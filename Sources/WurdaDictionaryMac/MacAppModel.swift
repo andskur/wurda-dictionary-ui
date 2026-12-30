@@ -36,57 +36,105 @@ public enum MacDetailDestination: Hashable, Sendable {
     case descendants(DescendantsRoute)
 }
 
+public struct MacHistoryEntry: Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let destination: MacDetailDestination
+    public var scrollOffsetY: CGFloat
+
+    public init(id: UUID = UUID(), destination: MacDetailDestination, scrollOffsetY: CGFloat = 0) {
+        self.id = id
+        self.destination = destination
+        self.scrollOffsetY = scrollOffsetY
+    }
+}
+
 public struct MacNavigationHistory: Equatable, Sendable {
-    public private(set) var backStack: [MacDetailDestination]
-    public private(set) var current: MacDetailDestination?
-    public private(set) var forwardStack: [MacDetailDestination]
+    public private(set) var backEntries: [MacHistoryEntry]
+    public private(set) var currentEntry: MacHistoryEntry?
+    public private(set) var forwardEntries: [MacHistoryEntry]
+
+    public var backStack: [MacDetailDestination] {
+        backEntries.map(\.destination)
+    }
+
+    public var current: MacDetailDestination? {
+        currentEntry?.destination
+    }
+
+    public var forwardStack: [MacDetailDestination] {
+        forwardEntries.map(\.destination)
+    }
+
+    public var currentEntryID: String? {
+        currentEntry?.id.uuidString
+    }
+
+    public var currentScrollOffsetY: CGFloat {
+        currentEntry?.scrollOffsetY ?? 0
+    }
 
     public init(
         backStack: [MacDetailDestination] = [],
         current: MacDetailDestination? = nil,
         forwardStack: [MacDetailDestination] = []
     ) {
-        self.backStack = backStack
-        self.current = current
-        self.forwardStack = forwardStack
+        self.backEntries = backStack.map { MacHistoryEntry(destination: $0) }
+        self.currentEntry = current.map { MacHistoryEntry(destination: $0) }
+        self.forwardEntries = forwardStack.map { MacHistoryEntry(destination: $0) }
     }
 
-    public var canGoBack: Bool { !backStack.isEmpty }
-    public var canGoForward: Bool { !forwardStack.isEmpty }
+    public var canGoBack: Bool { !backEntries.isEmpty }
+    public var canGoForward: Bool { !forwardEntries.isEmpty }
 
     public mutating func seedIfEmpty(_ destination: MacDetailDestination) {
-        if current == nil {
-            current = destination
+        if currentEntry == nil {
+            currentEntry = MacHistoryEntry(destination: destination)
         }
     }
 
     public mutating func open(_ destination: MacDetailDestination) {
-        guard current != destination else { return }
-        if let existing = current {
-            backStack.append(existing)
+        guard currentEntry?.destination != destination else { return }
+        if let existing = currentEntry {
+            backEntries.append(existing)
         }
-        current = destination
-        forwardStack.removeAll()
+        currentEntry = MacHistoryEntry(destination: destination)
+        forwardEntries.removeAll()
     }
 
     @discardableResult
     public mutating func goBack() -> MacDetailDestination? {
-        guard let previous = backStack.popLast() else { return nil }
-        if let existing = current {
-            forwardStack.append(existing)
+        guard let previous = backEntries.popLast() else { return nil }
+        if let existing = currentEntry {
+            forwardEntries.append(existing)
         }
-        current = previous
-        return previous
+        currentEntry = previous
+        return previous.destination
     }
 
     @discardableResult
     public mutating func goForward() -> MacDetailDestination? {
-        guard let next = forwardStack.popLast() else { return nil }
-        if let existing = current {
-            backStack.append(existing)
+        guard let next = forwardEntries.popLast() else { return nil }
+        if let existing = currentEntry {
+            backEntries.append(existing)
         }
-        current = next
-        return next
+        currentEntry = next
+        return next.destination
+    }
+
+    public mutating func updateScrollOffset(_ offsetY: CGFloat, forEntryID entryID: String) {
+        let clamped = max(0, offsetY)
+        if var cur = currentEntry, cur.id.uuidString == entryID {
+            cur.scrollOffsetY = clamped
+            currentEntry = cur
+            return
+        }
+        if let idx = backEntries.firstIndex(where: { $0.id.uuidString == entryID }) {
+            backEntries[idx].scrollOffsetY = clamped
+            return
+        }
+        if let idx = forwardEntries.firstIndex(where: { $0.id.uuidString == entryID }) {
+            forwardEntries[idx].scrollOffsetY = clamped
+        }
     }
 }
 
@@ -136,6 +184,15 @@ public final class MacAppModel {
     public var selectedDraftID: String?
     public var wordsQuery = ""
     public var wordsFilter: WordIndexBrowsing.KindFilter = .all
+    public var carvedQuery = ""
+    public var carvedSelectedChipKey: String?
+    public var carvedSelectedCountry: String?
+    public var carvedWithPhotoOnly = false
+    public var carvedListScrollOffsetY: CGFloat = 0
+    public var carvedAllInscriptions: [InscriptionSummary] = []
+    public var carvedAvailableCountries: [String] = []
+    public var carvedLoadedPackGeneration: Int = -1
+    @ObservationIgnored private var liveScrollOffsets: [String: CGFloat] = [:]
     public var pendingFocusSearch = false
     public var focusSearchNonce = 0
     public var requestImportNonce = 0
@@ -152,6 +209,7 @@ public final class MacAppModel {
         self.activeToolbarTitle = config.appDisplayName
         let items = config.macSidebarGroups.flatMap(\.items)
         self.availableItems = items
+        self.carvedSelectedChipKey = config.inscriptionFilterChips.first?.key
 
         if let rawSection = defaults.string(forKey: self.sectionDefaultsKey),
            let section = DictionaryMacItem(rawValue: rawSection),
@@ -361,6 +419,35 @@ public final class MacAppModel {
     public func updateLoadedInscription(title: String, runes: String?) {
         activeInscriptionRunes = runes
         activeToolbarTitle = title
+    }
+
+    public func liveScrollOffset(for key: String, fallback: CGFloat = 0) -> CGFloat {
+        liveScrollOffsets[key] ?? fallback
+    }
+
+    public func setLiveScrollOffset(_ offsetY: CGFloat, for key: String) {
+        liveScrollOffsets[key] = max(0, offsetY)
+    }
+
+    public func scrollRestorationContext(forSection section: DictionaryMacItem) -> MacScrollRestorationContext? {
+        let history: MacNavigationHistory
+        switch section {
+        case .words: history = wordsHistory
+        case .wordOfTheDay: history = wotdHistory
+        case .carvedInRunes, .inscriptions: history = carvedHistory
+        case .savedWords: history = savedHistory
+        case .runes, .names, .verse, .compare, .drafts: return nil
+        }
+        guard let entryID = history.currentEntryID else { return nil }
+        let stepKey = "\(section.rawValue):\(entryID)"
+        return MacScrollRestorationContext(
+            stepID: stepKey,
+            initialOffsetY: liveScrollOffsets[stepKey] ?? history.currentScrollOffsetY,
+            isContentReady: true
+        ) { [weak self] stepID, y in
+            guard let self else { return }
+            self.liveScrollOffsets[stepID] = max(0, y)
+        }
     }
 
     private func syncActiveMetadataForCurrentSection() {

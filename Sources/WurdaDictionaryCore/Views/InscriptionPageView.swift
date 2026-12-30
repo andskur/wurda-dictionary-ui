@@ -7,6 +7,13 @@ import WurdaDesignUI
 public struct InscriptionPageView: View {
     @Environment(\.wurdaAccent) private var accent
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.macScrollRestoration) private var macScrollRestoration
+
+    private struct InscriptionLoadKey: Equatable, Sendable {
+        let idOrSignum: String
+        let packGeneration: Int
+    }
+
     @Bindable var appState: AppState
     let idOrSignum: String
     let maxWidth: CGFloat
@@ -16,6 +23,7 @@ public struct InscriptionPageView: View {
     @State private var inscription: InscriptionResult?
     @State private var entryLemmasByID: [String: String] = [:]
     @State private var photoContent: InscriptionPhotoContent = .none
+    @State private var loadGate = ScreenLoadGate<InscriptionLoadKey>()
     @State private var isLoading = true
     @State private var loadError: String?
 
@@ -69,12 +77,16 @@ public struct InscriptionPageView: View {
                 .padding(.vertical, WurdaSpace.s3)
                 .frame(maxWidth: containerWidth, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .center)
+                .macScrollRestorationBridge(
+                    context: macScrollRestoration,
+                    localContentReady: !isLoading && inscription != nil
+                )
             }
             .scrollDismissesKeyboard(.immediately)
             .background(WurdaColor.bgPage)
         }
         .background(WurdaColor.bgPage)
-        .task(id: idOrSignum) {
+        .task(id: InscriptionLoadKey(idOrSignum: idOrSignum, packGeneration: appState.packGeneration)) {
             await loadInscription()
         }
     }
@@ -286,30 +298,51 @@ public struct InscriptionPageView: View {
             .foregroundStyle(WurdaColor.textMuted)
     }
 
+    private func displayTitle(for loaded: InscriptionResult) -> String {
+        loaded.object.findPlace.place.flatMap { place in
+            if let obj = loaded.object.objectTypeEn {
+                return "\(place) \(obj)"
+            }
+            return place
+        } ?? loaded.object.objectTypeEn ?? loaded.signum
+    }
+
     private func loadInscription() async {
-        isLoading = true
+        let key = InscriptionLoadKey(idOrSignum: idOrSignum, packGeneration: appState.packGeneration)
+        if !loadGate.shouldLoad(for: key) {
+            isLoading = false
+            if let inscription {
+                onLoadedInscription?(displayTitle(for: inscription), inscription.runes)
+            }
+            return
+        }
+
+        if loadGate.shouldClearExistingContent(for: key) {
+            inscription = nil
+            entryLemmasByID = [:]
+            photoContent = .none
+            onLoadedInscription?(idOrSignum, nil)
+            isLoading = true
+        } else if inscription == nil {
+            isLoading = true
+        }
         loadError = nil
-        entryLemmasByID = [:]
-        photoContent = .none
-        onLoadedInscription?(idOrSignum, nil)
+
         guard let engine = appState.engine else {
             loadError = "Dictionary engine is unavailable."
+            loadGate.markFailed(for: key)
             onLoadedInscription?(idOrSignum, nil)
             isLoading = false
             return
         }
         do {
             let loaded = try await engine.inscription(idOrSignum)
+            guard !Task.isCancelled else { return }
             let resolvedPhotos = await appState.photosContent(for: loaded.id)
+            guard !Task.isCancelled else { return }
             inscription = loaded
             photoContent = resolvedPhotos
-            let displayTitle = loaded.object.findPlace.place.flatMap { place in
-                if let obj = loaded.object.objectTypeEn {
-                    return "\(place) \(obj)"
-                }
-                return place
-            } ?? loaded.object.objectTypeEn ?? loaded.signum
-            onLoadedInscription?(displayTitle, loaded.runes)
+            onLoadedInscription?(displayTitle(for: loaded), loaded.runes)
             if let index = appState.wordIndex {
                 var map: [String: String] = [:]
                 for entry in index.entries {
@@ -317,7 +350,10 @@ public struct InscriptionPageView: View {
                 }
                 entryLemmasByID = map
             }
+            loadGate.markLoaded(for: key)
         } catch {
+            guard !Task.isCancelled else { return }
+            loadGate.markFailed(for: key)
             onLoadedInscription?(idOrSignum, nil)
             loadError = "Could not open this inscription."
         }

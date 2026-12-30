@@ -19,15 +19,23 @@ public struct MacRunesView: View {
     @Environment(\.wurdaAccent) private var accent
     @State private var mode: Mode
     @State private var selectedPairingId: String
+    private struct RunesKey: Equatable, Sendable {
+        let query: String
+        let pairing: String
+        let packGeneration: Int
+    }
+
     @State private var writeInput: String
     @State private var writeResult: WriteResult?
     @State private var attestations: [Attestation] = []
     @State private var writeError: String?
+    @State private var writeGate = ScreenLoadGate<RunesKey>()
     @State private var writeTask: Task<Void, Never>?
 
     @State private var readInput: String
     @State private var readResult: ReadResult?
     @State private var readError: String?
+    @State private var readGate = ScreenLoadGate<RunesKey>()
     @State private var readTask: Task<Void, Never>?
 
     public init(appState: AppState, macModel: MacAppModel, initialMode: Mode = .write) {
@@ -451,9 +459,10 @@ public struct MacRunesView: View {
     }
 
     private func runWrite(immediate: Bool) {
-        writeTask?.cancel()
         let query = trimmedWriteInput
         guard !query.isEmpty else {
+            writeTask?.cancel()
+            writeGate.reset()
             writeResult = nil
             attestations = []
             writeError = nil
@@ -461,10 +470,18 @@ public struct MacRunesView: View {
             macModel.activeShareImagePayload = nil
             return
         }
-        guard let engine = appState.engine else { return }
         let pairing = selectedPairingId
         let scriptName = activeScriptName
         let fontName = activeRunicFontName
+        let key = RunesKey(query: query, pairing: pairing, packGeneration: appState.packGeneration)
+        guard writeGate.shouldLoad(for: key) else {
+            if let existing = writeResult {
+                macModel.activeToolRunes = existing.text
+            }
+            return
+        }
+        guard let engine = appState.engine else { return }
+        writeTask?.cancel()
 
         writeTask = Task {
             if !immediate {
@@ -495,28 +512,37 @@ public struct MacRunesView: View {
                 let attRes = try? await engine.attestations(query)
                 guard !Task.isCancelled else { return }
                 attestations = attRes?.attestations ?? []
+                writeGate.markLoaded(for: key)
             } catch {
                 guard !Task.isCancelled else { return }
                 writeResult = nil
                 attestations = []
                 macModel.activeToolRunes = nil
                 macModel.activeShareImagePayload = nil
+                writeGate.markFailed(for: key)
                 writeError = "Could not turn this text into \(scriptName) runes. Enter a \(appState.config.languageName) word or name."
             }
         }
     }
 
     private func runRead(immediate: Bool) {
-        readTask?.cancel()
         let query = trimmedReadInput
         guard !query.isEmpty else {
+            readTask?.cancel()
+            readGate.reset()
             readResult = nil
             readError = nil
             macModel.activeToolRunes = nil
             return
         }
-        guard let engine = appState.engine else { return }
         let pairing = selectedPairingId
+        let key = RunesKey(query: query, pairing: pairing, packGeneration: appState.packGeneration)
+        guard readGate.shouldLoad(for: key) else {
+            macModel.activeToolRunes = query
+            return
+        }
+        guard let engine = appState.engine else { return }
+        readTask?.cancel()
 
         macModel.activeToolRunes = query
         readTask = Task {
@@ -533,9 +559,11 @@ public struct MacRunesView: View {
                 guard !Task.isCancelled else { return }
                 readResult = res
                 readError = nil
+                readGate.markLoaded(for: key)
             } catch {
                 guard !Task.isCancelled else { return }
                 readResult = nil
+                readGate.markFailed(for: key)
                 readError = "Could not read these runes."
             }
         }

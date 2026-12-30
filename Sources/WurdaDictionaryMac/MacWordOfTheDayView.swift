@@ -54,6 +54,7 @@ public struct MacWordOfTheDayView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .environment(\.macScrollRestoration, macModel.scrollRestorationContext(forSection: .wordOfTheDay))
         .background(WurdaColor.bgPage)
         .onAppear {
             if let defaultWordID {

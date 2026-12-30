@@ -10,12 +10,20 @@ public struct MacNamesView: View {
     @Bindable var macModel: MacAppModel
 
     @Environment(\.wurdaAccent) private var accent
+    private struct NameBuildKey: Equatable, Sendable {
+        let first: String
+        let second: String
+        let female: Bool
+        let packGeneration: Int
+    }
+
     @State private var elements: NameElementsResult?
     @State private var firstSelection: String
     @State private var secondSelection: String
     @State private var isFemale = false
     @State private var nameResult: NameResult?
     @State private var errorMessage: String?
+    @State private var nameLoadGate = ScreenLoadGate<NameBuildKey>()
     @State private var showFirstPicker = false
     @State private var showSecondPicker = false
     @State private var pickerQuery = ""
@@ -361,6 +369,18 @@ public struct MacNamesView: View {
     }
 
     private func rebuildName() async {
+        let key = NameBuildKey(
+            first: firstSelection,
+            second: secondSelection,
+            female: isFemale,
+            packGeneration: appState.packGeneration
+        )
+        guard nameLoadGate.shouldLoad(for: key) else {
+            if let existing = nameResult {
+                macModel.activeToolRunes = existing.runes.text
+            }
+            return
+        }
         guard let engine = appState.engine else { return }
         do {
             let res = try await engine.buildName(
@@ -372,10 +392,12 @@ public struct MacNamesView: View {
             nameResult = res
             errorMessage = nil
             macModel.activeToolRunes = res.runes.text
+            nameLoadGate.markLoaded(for: key)
         } catch {
             guard !Task.isCancelled else { return }
             nameResult = nil
             macModel.activeToolRunes = nil
+            nameLoadGate.markFailed(for: key)
             errorMessage = "Could not build a name from these two parts."
         }
     }
