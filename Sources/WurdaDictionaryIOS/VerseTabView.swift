@@ -52,11 +52,19 @@ public struct VerseContentView: View {
 
     @Environment(\.wurdaAccent) private var accent
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    private struct VerseLookupKey: Equatable, Sendable {
+        let query: String
+        let mode: Mode
+        let languageCode: String
+        let packGeneration: Int
+    }
+
     @State private var mode: Mode = .rhyme
     @State private var query: String
     @State private var alliterateResult: AlliterateResult?
     @State private var rhymeResult: RhymeResult?
     @State private var errorMessage: String?
+    @State private var lookupGate = ScreenLoadGate<VerseLookupKey>()
     @State private var isLoading = false
     @State private var workTask: Task<Void, Never>?
 
@@ -219,15 +227,27 @@ public struct VerseContentView: View {
         workTask?.cancel()
         let word = trimmedQuery
         guard !word.isEmpty else {
+            lookupGate.reset()
             alliterateResult = nil
             rhymeResult = nil
             errorMessage = nil
             isLoading = false
             return
         }
+        let key = VerseLookupKey(
+            query: word,
+            mode: mode,
+            languageCode: appState.config.languageCode,
+            packGeneration: appState.packGeneration
+        )
+        if !lookupGate.shouldLoad(for: key) {
+            isLoading = false
+            return
+        }
         guard let engine = appState.engine else { return }
-
-        isLoading = true
+        if lookupGate.shouldClearExistingContent(for: key) || (alliterateResult == nil && rhymeResult == nil) {
+            isLoading = true
+        }
         errorMessage = nil
         workTask = Task {
             if !immediate {
@@ -255,11 +275,13 @@ public struct VerseContentView: View {
                     rhymeResult = res
                     alliterateResult = nil
                 }
+                lookupGate.markLoaded(for: key)
                 isLoading = false
             } catch {
                 guard !Task.isCancelled else { return }
                 alliterateResult = nil
                 rhymeResult = nil
+                lookupGate.markFailed(for: key)
                 errorMessage = "Could not find matches for \u{201C}\(word)\u{201D}."
                 isLoading = false
             }

@@ -13,6 +13,14 @@ Every inscription list shows the thumbnail row (`InscriptionListRowView`) and th
 - Thumbnails decode off the main thread in `InscriptionThumbnailImageCache`, separate from `InscriptionPhotoImageCache`, which holds full page photos.
 - When updating an app to this version, pass `--inscription-metadata-out <path>` to `WordIndexGenerator` and `--inscription-metadata <path>` to `scripts/prepare-photos.py`. Without `default_thumbs` in `photos.json`, every find without a bundled photo falls back to the `other` drawing.
 
+## Going back and screen state
+
+Going back returns to the exact same place, and a screen does not load again just because it comes back.
+
+- Use `ScreenLoadGate` to track the last loaded key (id, query, mode, and `appState.packGeneration`). When a screen reappears with the same loaded key, skip reloading and keep existing content, selection, filters, and scroll position.
+- Clear existing content only when the requested key actually changes, never on return from a pushed screen.
+- On macOS, `MacNavigationHistory` stores a unique entry id and scroll offset for each history entry. `MacAppModel` writes live scroll offsets without triggering view redraws, syncs them into `MacNavigationHistory`, and prunes unreachable entries when forward history is discarded. `MacAppModel` also retains the inscriptions list cache, filters, search, and scroll offset across sidebar switches. Note that `MacNavigationHistory` `Equatable` now compares entry IDs and offsets.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).

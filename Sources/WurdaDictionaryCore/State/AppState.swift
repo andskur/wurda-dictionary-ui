@@ -17,6 +17,7 @@ public final class AppState {
     public private(set) var engine: EngineService?
     public private(set) var wordIndex: WordIndex?
     public private(set) var wordIndexByID: [String: WordIndex.Entry] = [:]
+    public private(set) var packGeneration: Int = 0
     public private(set) var photoSummary: InscriptionPhotoSummary?
     public private(set) var hasLoadedPhotos: Bool
     public private(set) var inscriptionIDsWithBundledPhoto: Set<String> = []
@@ -310,6 +311,7 @@ public final class AppState {
                 bundle.wordIndex.entries.map { ($0.id, $0) },
                 uniquingKeysWith: { first, _ in first }
             )
+            packGeneration += 1
             phase = .ready(bundle.metadata)
         case .failure(let error):
             engine = nil

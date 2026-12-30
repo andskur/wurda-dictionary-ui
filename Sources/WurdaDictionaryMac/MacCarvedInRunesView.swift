@@ -12,15 +12,9 @@ public struct MacCarvedInRunesView: View {
     let showsFeaturedWords: Bool
 
     @Environment(\.wurdaAccent) private var accent
-    @State private var allInscriptions: [InscriptionSummary] = []
     @State private var filteredInscriptions: [InscriptionSummary] = []
     @State private var scopeTotalCount = 0
-    @State private var availableCountries: [String] = []
-    @State private var query = ""
-    @State private var selectedChipKey: String?
-    @State private var selectedCountry: String?
-    @State private var withPhotoOnly = false
-    @State private var isLoading = true
+    @State private var isLoading: Bool
     @State private var loadError: String?
     @FocusState private var isSearchFocused: Bool
 
@@ -34,7 +28,57 @@ public struct MacCarvedInRunesView: View {
         self.macModel = macModel
         self.metadata = metadata
         self.showsFeaturedWords = showsFeaturedWords
-        self._selectedChipKey = State(initialValue: appState.config.inscriptionFilterChips.first?.key)
+        let hasCache = (macModel.carvedLoadedPackGeneration == appState.packGeneration && !macModel.carvedAllInscriptions.isEmpty)
+        self._isLoading = State(initialValue: !hasCache)
+        if hasCache {
+            let scoped = InscriptionFilterHelper.scopedInscriptions(
+                macModel.carvedAllInscriptions,
+                selectedChipKey: macModel.carvedSelectedChipKey,
+                config: appState.config
+            )
+            let filtered = InscriptionFilterHelper.filteredInscriptions(
+                macModel.carvedAllInscriptions,
+                query: macModel.carvedQuery,
+                selectedChipKey: macModel.carvedSelectedChipKey,
+                selectedCountry: macModel.carvedSelectedCountry,
+                config: appState.config,
+                withPhotoOnly: macModel.carvedWithPhotoOnly,
+                photoIDs: appState.inscriptionIDsWithBundledPhoto
+            )
+            self._scopeTotalCount = State(initialValue: scoped.count)
+            self._filteredInscriptions = State(initialValue: filtered)
+        } else {
+            self._scopeTotalCount = State(initialValue: 0)
+            self._filteredInscriptions = State(initialValue: [])
+        }
+    }
+
+    private var allInscriptions: [InscriptionSummary] {
+        macModel.carvedAllInscriptions
+    }
+
+    private var availableCountries: [String] {
+        macModel.carvedAvailableCountries
+    }
+
+    private var query: String {
+        get { macModel.carvedQuery }
+        nonmutating set { macModel.carvedQuery = newValue }
+    }
+
+    private var selectedChipKey: String? {
+        get { macModel.carvedSelectedChipKey }
+        nonmutating set { macModel.carvedSelectedChipKey = newValue }
+    }
+
+    private var selectedCountry: String? {
+        get { macModel.carvedSelectedCountry }
+        nonmutating set { macModel.carvedSelectedCountry = newValue }
+    }
+
+    private var withPhotoOnly: Bool {
+        get { macModel.carvedWithPhotoOnly }
+        nonmutating set { macModel.carvedWithPhotoOnly = newValue }
     }
 
     private var defaultRunicFontName: String? {
@@ -97,16 +141,17 @@ public struct MacCarvedInRunesView: View {
                 .background(WurdaColor.bgPage)
 
             detailPane
+                .environment(\.macScrollRestoration, macModel.scrollRestorationContext(forSection: macModel.selectedSection))
                 .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
                 .background(WurdaColor.bgPage)
         }
         .task {
             await loadInscriptions()
         }
-        .onChange(of: query) { _, _ in recomputeFilteredInscriptions() }
-        .onChange(of: selectedChipKey) { _, _ in recomputeFilteredInscriptions() }
-        .onChange(of: selectedCountry) { _, _ in recomputeFilteredInscriptions() }
-        .onChange(of: withPhotoOnly) { _, _ in recomputeFilteredInscriptions() }
+        .onChange(of: macModel.carvedQuery) { _, _ in recomputeFilteredInscriptions() }
+        .onChange(of: macModel.carvedSelectedChipKey) { _, _ in recomputeFilteredInscriptions() }
+        .onChange(of: macModel.carvedSelectedCountry) { _, _ in recomputeFilteredInscriptions() }
+        .onChange(of: macModel.carvedWithPhotoOnly) { _, _ in recomputeFilteredInscriptions() }
         .onChange(of: appState.inscriptionIDsWithBundledPhoto) { _, _ in recomputeFilteredInscriptions() }
         .onChange(of: macModel.focusSearchNonce) { _, _ in
             isSearchFocused = true
@@ -117,7 +162,7 @@ public struct MacCarvedInRunesView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: WurdaSpace.s2) {
                 FocusableSearchField(
-                    text: $query,
+                    text: $macModel.carvedQuery,
                     prompt: appState.config.macInscriptionsSearchPlaceholder,
                     isFocused: $isSearchFocused,
                     shortcutHint: "\u{2318}F"
@@ -237,6 +282,17 @@ public struct MacCarvedInRunesView: View {
                 }
                 .padding(.horizontal, WurdaSpace.s2)
                 .padding(.bottom, WurdaSpace.s4)
+                .macScrollRestorationBridge(
+                    context: MacScrollRestorationContext(
+                        stepID: "carved-list",
+                        initialOffsetY: macModel.liveScrollOffset(for: "carved-list"),
+                        isContentReady: !isLoading && !allInscriptions.isEmpty,
+                        onOffsetChange: { _, y in
+                            macModel.setLiveScrollOffset(y, for: "carved-list")
+                        }
+                    ),
+                    localContentReady: !isLoading && !allInscriptions.isEmpty
+                )
             }
         }
     }
@@ -401,6 +457,14 @@ public struct MacCarvedInRunesView: View {
     }
 
     private func loadInscriptions() async {
+        let packGen = appState.packGeneration
+        if macModel.carvedLoadedPackGeneration == packGen && !macModel.carvedAllInscriptions.isEmpty {
+            if filteredInscriptions.isEmpty && !macModel.carvedAllInscriptions.isEmpty {
+                recomputeFilteredInscriptions()
+            }
+            isLoading = false
+            return
+        }
         isLoading = true
         loadError = nil
         if appState.config.photosSubdirectory != nil {
@@ -413,8 +477,10 @@ public struct MacCarvedInRunesView: View {
         }
         do {
             let result = try await engine.inscriptions()
-            allInscriptions = result.inscriptions
-            availableCountries = InscriptionFilterHelper.availableCountries(in: result.inscriptions)
+            guard !Task.isCancelled else { return }
+            macModel.carvedAllInscriptions = result.inscriptions
+            macModel.carvedAvailableCountries = InscriptionFilterHelper.availableCountries(in: result.inscriptions)
+            macModel.carvedLoadedPackGeneration = packGen
             recomputeFilteredInscriptions()
             let hasFilterConfig = !appState.config.inscriptionFilterChips.isEmpty || appState.config.showInscriptionCountryFilter
             let pool = hasFilterConfig
@@ -431,6 +497,7 @@ public struct MacCarvedInRunesView: View {
                 macModel.carvedHistory.seedIfEmpty(.inscription(preferred.id))
             }
         } catch {
+            guard !Task.isCancelled else { return }
             loadError = "Could not load inscriptions."
         }
         isLoading = false

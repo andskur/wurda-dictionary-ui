@@ -7,8 +7,14 @@ import WurdaDictionaryCore
 
 struct WatchTodayView: View {
     @Bindable var appState: AppState
+    private struct WatchTodayKey: Equatable, Sendable {
+        let dayStart: Date
+        let packGeneration: Int
+    }
+
     @State private var wotdEntry: WordIndex.Entry?
     @State private var detail: EntryDetail?
+    @State private var loadGate = ScreenLoadGate<WatchTodayKey>()
     @State private var loadError = false
 
     private var defaultRunicFontName: String? {
@@ -169,22 +175,33 @@ struct WatchTodayView: View {
     }
 
     private func loadWordOfTheDay() async {
+        let dayStart = Calendar.current.startOfDay(for: Date())
+        let key = WatchTodayKey(dayStart: dayStart, packGeneration: appState.packGeneration)
+        guard loadGate.shouldLoad(for: key) else { return }
         guard let index = appState.wordIndex else {
             loadError = true
+            loadGate.markFailed(for: key)
             return
         }
         guard let picked = FeaturedContent.pickWordOfTheDay(from: index, config: appState.config) else {
             loadError = true
+            loadGate.markFailed(for: key)
             return
         }
         wotdEntry = picked
-        guard let engine = appState.engine else { return }
+        loadError = false
+        guard let engine = appState.engine else {
+            loadGate.markFailed(for: key)
+            return
+        }
         if let result = try? await engine.entry(EntryRequest(
             idOrLemma: picked.id,
             language: picked.id.contains("/") ? nil : appState.config.languageCode,
             withRunes: true
         )), case .found(let found) = result {
+            guard !Task.isCancelled else { return }
             detail = found
+            loadGate.markLoaded(for: key)
         }
     }
 }

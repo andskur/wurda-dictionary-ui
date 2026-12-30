@@ -12,12 +12,19 @@ public struct RunesWriteView: View {
     @Environment(\.wurdaAccent) private var accent
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private struct WriteKey: Equatable, Sendable {
+        let query: String
+        let pairing: String
+        let packGeneration: Int
+    }
+
     @State private var inputText: String
     @State private var selectedPairingId: String
     @State private var result: WriteResult?
     @State private var attestations: [Attestation] = []
     @State private var errorMessage: String?
     @State private var copiedNotice = false
+    @State private var loadGate = ScreenLoadGate<WriteKey>()
     @State private var workTask: Task<Void, Never>?
 
     public init(appState: AppState) {
@@ -252,13 +259,16 @@ public struct RunesWriteView: View {
         workTask?.cancel()
         let query = trimmedInput
         guard !query.isEmpty else {
+            loadGate.reset()
             result = nil
             attestations = []
             errorMessage = nil
             return
         }
-        guard let engine = appState.engine else { return }
         let pairing = selectedPairingId
+        let key = WriteKey(query: query, pairing: pairing, packGeneration: appState.packGeneration)
+        guard loadGate.shouldLoad(for: key) else { return }
+        guard let engine = appState.engine else { return }
 
         workTask = Task {
             if !immediate {
@@ -281,10 +291,12 @@ public struct RunesWriteView: View {
                 let attRes = try? await engine.attestations(query)
                 guard !Task.isCancelled else { return }
                 attestations = attRes?.attestations ?? []
+                loadGate.markLoaded(for: key)
             } catch {
                 guard !Task.isCancelled else { return }
                 result = nil
                 attestations = []
+                loadGate.markFailed(for: key)
                 errorMessage = "Could not turn this text into \(activeScriptName) runes. Enter a \(appState.config.languageName) word or name."
             }
         }

@@ -320,23 +320,44 @@ public struct NameBuilderView: View {
         return cleanLemma == q || forms.contains { $0.lowercased() == q }
     }
 
+    private struct NameBuildKey: Equatable, Sendable {
+        let first: String
+        let second: String
+        let female: Bool
+        let packGeneration: Int
+    }
+
+    @State private var nameLoadGate = ScreenLoadGate<NameBuildKey>()
+
     private func loadElementsIfNeeded() async {
         guard elements == nil, let engine = appState.engine else { return }
         elements = try? await engine.nameElements()
     }
 
     private func rebuildName() async {
+        let key = NameBuildKey(
+            first: firstSelection,
+            second: secondSelection,
+            female: isFemale,
+            packGeneration: appState.packGeneration
+        )
+        guard nameLoadGate.shouldLoad(for: key) else { return }
         guard let engine = appState.engine else { return }
         do {
-            nameResult = try await engine.buildName(
+            let res = try await engine.buildName(
                 first: firstSelection,
                 second: secondSelection,
                 female: isFemale
             )
+            guard !Task.isCancelled else { return }
+            nameResult = res
             errorMessage = nil
+            nameLoadGate.markLoaded(for: key)
         } catch {
+            guard !Task.isCancelled else { return }
             nameResult = nil
             errorMessage = "Could not build a name from these two parts."
+            nameLoadGate.markFailed(for: key)
         }
     }
 }

@@ -8,10 +8,16 @@ import WurdaDictionaryCore
 public struct CompareView: View {
     @Bindable var appState: AppState
     @Environment(\.wurdaAccent) private var accent
+    private struct CompareLoadKey: Equatable, Sendable {
+        let wordIDs: [String]
+        let packGeneration: Int
+    }
+
     @State private var wordIDs: [String]
     @State private var payload: ComparePayload?
     @State private var englishMeaningsByID: [String: String] = [:]
     @State private var errorMessage: String?
+    @State private var loadGate = ScreenLoadGate<CompareLoadKey>()
     @State private var isLoading = false
     @State private var showAddSheet = false
     @State private var addQuery = ""
@@ -260,14 +266,23 @@ public struct CompareView: View {
 
     private func loadComparison() async {
         guard wordIDs.count >= minWords, let engine = appState.engine else {
+            loadGate.reset()
             payload = nil
             englishMeaningsByID = [:]
             return
         }
-        isLoading = true
+        let key = CompareLoadKey(wordIDs: wordIDs, packGeneration: appState.packGeneration)
+        if !loadGate.shouldLoad(for: key) {
+            isLoading = false
+            return
+        }
+        if payload == nil {
+            isLoading = true
+        }
         errorMessage = nil
         do {
             let res = try await engine.compare(CompareRequest(words: wordIDs, language: appState.config.languageCode))
+            guard !Task.isCancelled else { return }
             switch res {
             case .compared(let data):
                 payload = data
@@ -280,13 +295,19 @@ public struct CompareView: View {
                         resolved[word.entryId] = word.meaning
                     }
                 }
+                guard !Task.isCancelled else { return }
                 englishMeaningsByID = resolved
+                loadGate.markLoaded(for: key)
             case .ambiguous:
+                loadGate.markFailed(for: key)
                 errorMessage = "One of the selected words is ambiguous."
             case .unknown:
+                loadGate.markFailed(for: key)
                 errorMessage = "Could not display comparison result."
             }
         } catch {
+            guard !Task.isCancelled else { return }
+            loadGate.markFailed(for: key)
             errorMessage = "Could not compare these words."
         }
         isLoading = false

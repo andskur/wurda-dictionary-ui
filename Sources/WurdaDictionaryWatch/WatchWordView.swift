@@ -9,7 +9,13 @@ struct WatchWordView: View {
     @Bindable var appState: AppState
     let entryID: String
 
+    private struct WatchWordKey: Equatable, Sendable {
+        let entryID: String
+        let packGeneration: Int
+    }
+
     @State private var detail: EntryDetail?
+    @State private var loadGate = ScreenLoadGate<WatchWordKey>()
     @State private var isLoading = true
     @State private var loadError: String?
 
@@ -44,7 +50,7 @@ struct WatchWordView: View {
         .background(Color.black)
         .navigationTitle(navTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: entryID) {
+        .task(id: WatchWordKey(entryID: entryID, packGeneration: appState.packGeneration)) {
             await loadWord()
         }
     }
@@ -182,10 +188,22 @@ struct WatchWordView: View {
     }
 
     private func loadWord() async {
-        isLoading = true
+        let key = WatchWordKey(entryID: entryID, packGeneration: appState.packGeneration)
+        if !loadGate.shouldLoad(for: key) {
+            isLoading = false
+            return
+        }
+        if loadGate.shouldClearExistingContent(for: key) {
+            loadGate.reset()
+            detail = nil
+            isLoading = true
+        } else if detail == nil {
+            isLoading = true
+        }
         loadError = nil
         guard let engine = appState.engine else {
             loadError = "Dictionary is not ready."
+            loadGate.markFailed(for: key)
             isLoading = false
             return
         }
@@ -196,9 +214,11 @@ struct WatchWordView: View {
                 language: lookupLanguage,
                 withRunes: true
             ))
+            guard !Task.isCancelled else { return }
             switch result {
             case .found(let found):
                 detail = found
+                loadGate.markLoaded(for: key)
             case .ambiguous(let list):
                 if let first = list.first,
                    let resolved = try? await engine.entry(EntryRequest(
@@ -207,14 +227,20 @@ struct WatchWordView: View {
                        withRunes: true
                    )),
                    case .found(let found) = resolved {
+                    guard !Task.isCancelled else { return }
                     detail = found
+                    loadGate.markLoaded(for: key)
                 } else {
+                    loadGate.markFailed(for: key)
                     loadError = "Could not open this word."
                 }
             case .unknown:
+                loadGate.markFailed(for: key)
                 loadError = "Could not open this word."
             }
         } catch {
+            guard !Task.isCancelled else { return }
+            loadGate.markFailed(for: key)
             loadError = "Could not open this word."
         }
         isLoading = false
