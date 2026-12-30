@@ -1,4 +1,5 @@
 #if os(macOS)
+import CoreText
 import Foundation
 import SwiftUI
 import Testing
@@ -184,6 +185,17 @@ struct WurdaDictionaryMacTests {
         let image = try #require(MacRuneImageRenderer.renderImage(payload))
         #expect(image.size.width > 0)
         #expect(image.size.height > 0)
+
+        let customPayload = MacRuneSharePayload(
+            runes: "ᚢᚢᛚᚠ",
+            transliteration: "uulf",
+            labelKind: "reconstructed",
+            scriptName: "Staveless runes",
+            runicFontName: "BabelStoneRunicStaveless"
+        )
+        let customImage = try #require(MacRuneImageRenderer.renderImage(customPayload))
+        #expect(customImage.size.width > 0)
+        #expect(customImage.size.height > 0)
     }
 }
 #endif
