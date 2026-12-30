@@ -304,10 +304,11 @@ public struct RunesWriteView: View {
 
     @MainActor
     private func renderShareImage(_ writeResult: WriteResult) -> Image? {
-        let fontName = activeRunicFontName ?? WurdaFonts.notoSansRunic.postScriptName
+        let runesFont: Font = activeRunicFontName.map { .custom($0, size: 42) }
+            ?? WurdaTypography.runicFont(WurdaFonts.wurdaRunes, size: 42)
         let card = VStack(alignment: .leading, spacing: 12) {
             Text(writeResult.text)
-                .font(.custom(fontName, size: 42))
+                .font(runesFont)
                 .foregroundStyle(Color(red: 0.96, green: 0.95, blue: 0.92))
             Text(writeResult.transliteration)
                 .font(.custom(WurdaFonts.sourceSerifRegular.postScriptName, size: 22))

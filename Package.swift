@@ -17,7 +17,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/andskur/wurda-swift.git", exact: "0.14.0"),
-        .package(url: "https://github.com/andskur/wurda-design.git", exact: "0.1.0"),
+        .package(url: "https://github.com/andskur/wurda-design.git", exact: "0.2.0"),
     ],
     targets: [
         .target(
