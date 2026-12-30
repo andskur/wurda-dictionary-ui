@@ -203,9 +203,9 @@ public struct MacVerseView: View {
     }
 
     private func runLookup(immediate: Bool) {
+        workTask?.cancel()
         let word = trimmedQuery
         guard !word.isEmpty else {
-            workTask?.cancel()
             lookupGate.reset()
             alliterateResult = nil
             rhymeResult = nil
@@ -224,8 +224,6 @@ public struct MacVerseView: View {
             return
         }
         guard let engine = appState.engine else { return }
-
-        workTask?.cancel()
         if lookupGate.shouldClearExistingContent(for: key) || (alliterateResult == nil && rhymeResult == nil) {
             isLoading = true
         }

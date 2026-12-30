@@ -66,4 +66,36 @@ final class ScreenLoadGateTests: XCTestCase {
         XCTAssertFalse(gate.shouldClearExistingContent(for: key))
         XCTAssertNil(gate.loadedKey)
     }
+
+    func testFastKeySwitchCancelledThenReturnReloadsOriginalKey() {
+        var gate = ScreenLoadGate<SampleKey>()
+        let keyA = SampleKey(id: "a", packGeneration: 1)
+        let keyB = SampleKey(id: "b", packGeneration: 1)
+
+        gate.markLoaded(for: keyA)
+        XCTAssertFalse(gate.shouldLoad(for: keyA))
+
+        // Start loading B: clear existing content and reset gate before awaiting B.
+        XCTAssertTrue(gate.shouldLoad(for: keyB))
+        XCTAssertTrue(gate.shouldClearExistingContent(for: keyB))
+        gate.reset()
+
+        // Suppose B is cancelled before markLoaded; returning to A must reload A.
+        XCTAssertTrue(gate.shouldLoad(for: keyA))
+        XCTAssertFalse(gate.shouldClearExistingContent(for: keyA))
+    }
+
+    func testMarkFailedWithDifferentKeyDropsPreviousLoadedKey() {
+        var gate = ScreenLoadGate<SampleKey>()
+        let keyA = SampleKey(id: "a", packGeneration: 1)
+        let keyB = SampleKey(id: "b", packGeneration: 1)
+
+        gate.markLoaded(for: keyA)
+        gate.markFailed(for: keyB)
+
+        XCTAssertNil(gate.loadedKey)
+        XCTAssertFalse(gate.hasLoadedSuccessfully)
+        XCTAssertTrue(gate.shouldLoad(for: keyA))
+        XCTAssertTrue(gate.shouldLoad(for: keyB))
+    }
 }

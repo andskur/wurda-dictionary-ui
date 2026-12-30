@@ -459,9 +459,9 @@ public struct MacRunesView: View {
     }
 
     private func runWrite(immediate: Bool) {
+        writeTask?.cancel()
         let query = trimmedWriteInput
         guard !query.isEmpty else {
-            writeTask?.cancel()
             writeGate.reset()
             writeResult = nil
             attestations = []
@@ -481,7 +481,6 @@ public struct MacRunesView: View {
             return
         }
         guard let engine = appState.engine else { return }
-        writeTask?.cancel()
 
         writeTask = Task {
             if !immediate {
@@ -526,9 +525,9 @@ public struct MacRunesView: View {
     }
 
     private func runRead(immediate: Bool) {
+        readTask?.cancel()
         let query = trimmedReadInput
         guard !query.isEmpty else {
-            readTask?.cancel()
             readGate.reset()
             readResult = nil
             readError = nil
@@ -542,7 +541,6 @@ public struct MacRunesView: View {
             return
         }
         guard let engine = appState.engine else { return }
-        readTask?.cancel()
 
         macModel.activeToolRunes = query
         readTask = Task {

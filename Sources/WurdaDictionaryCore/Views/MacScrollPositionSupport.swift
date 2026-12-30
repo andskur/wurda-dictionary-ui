@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Optional per-pane scroll restoration hooks used on macOS where Back/Forward
 /// replaces the detail view inside the same split pane.
-public struct MacScrollRestorationContext: @unchecked Sendable {
+@MainActor
+public struct MacScrollRestorationContext {
     public let stepID: String
     public let initialOffsetY: CGFloat
     public let isContentReady: Bool
@@ -110,6 +111,7 @@ public struct MacScrollViewPositionBridge: NSViewRepresentable {
         private var boundsObserver: NSObjectProtocol?
         private var frameObserver: NSObjectProtocol?
         private var willStartLiveScrollObserver: NSObjectProtocol?
+        private var inputEventMonitor: Any?
 
         func configure(stepID: String, targetOffsetY: CGFloat, isContentReady: Bool) {
             let stepChanged = currentStepID != stepID
@@ -119,6 +121,7 @@ public struct MacScrollViewPositionBridge: NSViewRepresentable {
                 pendingRestoreStepID = stepID
                 hasRestoredCurrentStep = false
                 restoreAttemptsRemaining = 12
+                installInputEventMonitorIfNeeded()
             }
             self.isContentReady = isContentReady
             if isContentReady && pendingRestoreStepID == currentStepID && !hasRestoredCurrentStep {
@@ -200,12 +203,34 @@ public struct MacScrollViewPositionBridge: NSViewRepresentable {
                 NotificationCenter.default.removeObserver(obs)
                 willStartLiveScrollObserver = nil
             }
+            removeInputEventMonitor()
+        }
+
+        private func installInputEventMonitorIfNeeded() {
+            guard inputEventMonitor == nil, pendingRestoreStepID != nil else { return }
+            inputEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .keyDown]) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let scrollWindow = self.scrollView?.window, event.window === scrollWindow else {
+                        return
+                    }
+                    self.cancelPendingRestore()
+                }
+                return event
+            }
+        }
+
+        private func removeInputEventMonitor() {
+            if let monitor = inputEventMonitor {
+                NSEvent.removeMonitor(monitor)
+                inputEventMonitor = nil
+            }
         }
 
         private func cancelPendingRestore() {
             pendingRestoreStepID = nil
             hasRestoredCurrentStep = true
             restoreAttemptsRemaining = 0
+            removeInputEventMonitor()
         }
 
         private func handleBoundsChanged() {
@@ -256,9 +281,7 @@ public struct MacScrollViewPositionBridge: NSViewRepresentable {
 
             let actual = max(0, clipView.bounds.origin.y)
             if desired <= 0.5 || (abs(actual - desired) <= 2 && maxOffset >= desired - 2) {
-                hasRestoredCurrentStep = true
-                pendingRestoreStepID = nil
-                restoreAttemptsRemaining = 0
+                cancelPendingRestore()
                 return
             }
 
@@ -268,8 +291,7 @@ public struct MacScrollViewPositionBridge: NSViewRepresentable {
                     self?.performRestoreAttempt()
                 }
             } else {
-                hasRestoredCurrentStep = true
-                pendingRestoreStepID = nil
+                cancelPendingRestore()
             }
         }
     }

@@ -234,9 +234,9 @@ public struct RunesReadView: View {
     }
 
     private func runRead(immediate: Bool = false) {
+        workTask?.cancel()
         let query = trimmedRunes
         guard !query.isEmpty else {
-            workTask?.cancel()
             loadGate.reset()
             readResult = nil
             errorMessage = nil
@@ -246,7 +246,6 @@ public struct RunesReadView: View {
         let key = ReadKey(query: query, pairing: pairing, packGeneration: appState.packGeneration)
         guard loadGate.shouldLoad(for: key) else { return }
         guard let engine = appState.engine else { return }
-        workTask?.cancel()
 
         workTask = Task {
             if !immediate {

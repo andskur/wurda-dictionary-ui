@@ -107,6 +107,7 @@ public struct DescendantsPageView: View {
             return
         }
         if loadGate.shouldClearExistingContent(for: key) {
+            loadGate.reset()
             result = nil
             isLoading = true
         } else if result == nil {

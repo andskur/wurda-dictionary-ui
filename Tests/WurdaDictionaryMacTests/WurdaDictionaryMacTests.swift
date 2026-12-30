@@ -130,6 +130,36 @@ struct WurdaDictionaryMacTests {
         #expect(history.currentScrollOffsetY == 125)
     }
 
+    @Test("MacAppModel syncs live scroll offsets into history and prunes discarded forward entries")
+    @MainActor
+    func liveScrollOffsetsSyncAndPrune() throws {
+        let suiteName = "wurda-mac-scroll-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let model = MacAppModel(config: Self.makeConfig(prefix: "scr."), defaults: defaults)
+        model.selectSection(.words)
+        model.wordsHistory.seedIfEmpty(.word("a"))
+        let idA = model.wordsHistory.currentEntryID!
+        model.setLiveScrollOffset(320, for: "words:\(idA)")
+        model.setLiveScrollOffset(500, for: "carved-list")
+
+        model.openDestination(.word("b"), in: .words)
+        let idB = model.wordsHistory.currentEntryID!
+        #expect(model.wordsHistory.backEntries.first?.scrollOffsetY == 320)
+        model.setLiveScrollOffset(640, for: "words:\(idB)")
+
+        model.goBack()
+        #expect(model.wordsHistory.currentEntryID == idA)
+        #expect(model.wordsHistory.forwardEntries.first?.scrollOffsetY == 640)
+
+        // Opening a new destination drops forward entry B and must prune its live offset.
+        model.openDestination(.word("c"), in: .words)
+        #expect(model.liveScrollOffset(for: "words:\(idB)", fallback: -1) == -1)
+        #expect(model.liveScrollOffset(for: "words:\(idA)") == 320)
+        #expect(model.liveScrollOffset(for: "carved-list") == 500)
+    }
+
     @Test("WurdaDictionaryMacRootView exposes expected default window size")
     @MainActor
     func defaultWindowSize() {

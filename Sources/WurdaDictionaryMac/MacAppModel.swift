@@ -188,7 +188,6 @@ public final class MacAppModel {
     public var carvedSelectedChipKey: String?
     public var carvedSelectedCountry: String?
     public var carvedWithPhotoOnly = false
-    public var carvedListScrollOffsetY: CGFloat = 0
     public var carvedAllInscriptions: [InscriptionSummary] = []
     public var carvedAvailableCountries: [String] = []
     public var carvedLoadedPackGeneration: Int = -1
@@ -303,10 +302,12 @@ public final class MacAppModel {
     }
 
     public func selectSection(_ section: DictionaryMacItem) {
+        syncAndPruneScrollOffsets()
         selectedSection = section
     }
 
     public func openDestination(_ destination: MacDetailDestination, in section: DictionaryMacItem? = nil) {
+        syncAndPruneScrollOffsets()
         let target = section ?? selectedSection
         switch target {
         case .words: wordsHistory.open(destination)
@@ -317,9 +318,11 @@ public final class MacAppModel {
             wordsHistory.open(destination)
             selectedSection = .words
         }
+        syncAndPruneScrollOffsets()
     }
 
     public func goBack() {
+        syncAndPruneScrollOffsets()
         switch selectedSection {
         case .words: wordsHistory.goBack()
         case .wordOfTheDay: wotdHistory.goBack()
@@ -330,6 +333,7 @@ public final class MacAppModel {
     }
 
     public func goForward() {
+        syncAndPruneScrollOffsets()
         switch selectedSection {
         case .words: wordsHistory.goForward()
         case .wordOfTheDay: wotdHistory.goForward()
@@ -427,6 +431,30 @@ public final class MacAppModel {
 
     public func setLiveScrollOffset(_ offsetY: CGFloat, for key: String) {
         liveScrollOffsets[key] = max(0, offsetY)
+    }
+
+    /// Flushes non-observable live scroll offsets into `MacNavigationHistory`
+    /// entries and drops offsets for entries that are no longer reachable.
+    public func syncAndPruneScrollOffsets() {
+        var validKeys: Set<String> = ["carved-list"]
+        func sync(history: inout MacNavigationHistory, sections: [DictionaryMacItem]) {
+            let entries = history.backEntries + (history.currentEntry.map { [$0] } ?? []) + history.forwardEntries
+            for entry in entries {
+                let rawID = entry.id.uuidString
+                for section in sections {
+                    let stepKey = "\(section.rawValue):\(rawID)"
+                    validKeys.insert(stepKey)
+                    if let y = liveScrollOffsets[stepKey] {
+                        history.updateScrollOffset(y, forEntryID: rawID)
+                    }
+                }
+            }
+        }
+        sync(history: &wordsHistory, sections: [.words])
+        sync(history: &wotdHistory, sections: [.wordOfTheDay])
+        sync(history: &carvedHistory, sections: [.carvedInRunes, .inscriptions])
+        sync(history: &savedHistory, sections: [.savedWords])
+        liveScrollOffsets = liveScrollOffsets.filter { validKeys.contains($0.key) }
     }
 
     public func scrollRestorationContext(forSection section: DictionaryMacItem) -> MacScrollRestorationContext? {

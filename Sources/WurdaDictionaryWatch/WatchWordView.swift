@@ -194,6 +194,7 @@ struct WatchWordView: View {
             return
         }
         if loadGate.shouldClearExistingContent(for: key) {
+            loadGate.reset()
             detail = nil
             isLoading = true
         } else if detail == nil {

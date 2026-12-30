@@ -256,9 +256,9 @@ public struct RunesWriteView: View {
     }
 
     private func runWrite(immediate: Bool = false) {
+        workTask?.cancel()
         let query = trimmedInput
         guard !query.isEmpty else {
-            workTask?.cancel()
             loadGate.reset()
             result = nil
             attestations = []
@@ -269,7 +269,6 @@ public struct RunesWriteView: View {
         let key = WriteKey(query: query, pairing: pairing, packGeneration: appState.packGeneration)
         guard loadGate.shouldLoad(for: key) else { return }
         guard let engine = appState.engine else { return }
-        workTask?.cancel()
 
         workTask = Task {
             if !immediate {

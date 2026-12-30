@@ -318,6 +318,7 @@ public struct InscriptionPageView: View {
         }
 
         if loadGate.shouldClearExistingContent(for: key) {
+            loadGate.reset()
             inscription = nil
             entryLemmasByID = [:]
             photoContent = .none

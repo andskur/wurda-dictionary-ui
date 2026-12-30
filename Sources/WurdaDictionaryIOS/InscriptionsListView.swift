@@ -489,9 +489,13 @@ public struct InscriptionsListView: View {
         let packGen = appState.packGeneration
         if !loadGate.shouldLoad(for: packGen) {
             isLoading = false
+            if let first = filteredInscriptions.first ?? allInscriptions.first {
+                onDefaultInscription?(first.id)
+            }
             return
         }
         if loadGate.shouldClearExistingContent(for: packGen) {
+            loadGate.reset()
             allInscriptions = []
             filteredInscriptions = []
             availableCountries = []

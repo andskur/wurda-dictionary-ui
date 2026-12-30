@@ -285,7 +285,7 @@ public struct MacCarvedInRunesView: View {
                 .macScrollRestorationBridge(
                     context: MacScrollRestorationContext(
                         stepID: "carved-list",
-                        initialOffsetY: macModel.liveScrollOffset(for: "carved-list", fallback: macModel.carvedListScrollOffsetY),
+                        initialOffsetY: macModel.liveScrollOffset(for: "carved-list"),
                         isContentReady: !isLoading && !allInscriptions.isEmpty,
                         onOffsetChange: { _, y in
                             macModel.setLiveScrollOffset(y, for: "carved-list")

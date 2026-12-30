@@ -19,7 +19,7 @@ Going back returns to the exact same place, and a screen does not load again jus
 
 - Use `ScreenLoadGate` to track the last loaded key (id, query, mode, and `appState.packGeneration`). When a screen reappears with the same loaded key, skip reloading and keep existing content, selection, filters, and scroll position.
 - Clear existing content only when the requested key actually changes, never on return from a pushed screen.
-- On macOS, `MacNavigationHistory` stores a scroll offset for each history entry so Back and Forward restore each step's position inside the detail pane, and `MacAppModel` retains the inscriptions list cache, filters, and scroll offset across sidebar switches.
+- On macOS, `MacNavigationHistory` stores a unique entry id and scroll offset for each history entry. `MacAppModel` writes live scroll offsets without triggering view redraws, syncs them into `MacNavigationHistory`, and prunes unreachable entries when forward history is discarded. `MacAppModel` also retains the inscriptions list cache, filters, search, and scroll offset across sidebar switches. Note that `MacNavigationHistory` `Equatable` now compares entry IDs and offsets.
 
 ## Licence
 

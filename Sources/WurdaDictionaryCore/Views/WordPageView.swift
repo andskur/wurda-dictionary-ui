@@ -921,6 +921,7 @@ public struct WordPageView: View {
         }
 
         if loadGate.shouldClearExistingContent(for: key) {
+            loadGate.reset()
             ambiguous = []
             detail = nil
             paradigmData = nil
@@ -952,7 +953,6 @@ public struct WordPageView: View {
             case .found(let found):
                 detail = found
                 ambiguous = []
-                loadGate.markLoaded(for: key)
                 onLoadedDetail?(found)
                 async let paradigmTask = try? engine.paradigm(found.id)
                 async let descendantsTask = try? engine.descendants(found.id)
@@ -962,6 +962,7 @@ public struct WordPageView: View {
                     paradigmData = ParadigmGridBuilder.build(rows: paradigm.rows)
                 }
                 descendantsResult = desc
+                loadGate.markLoaded(for: key)
             case .ambiguous(let summaries):
                 detail = nil
                 ambiguous = summaries
