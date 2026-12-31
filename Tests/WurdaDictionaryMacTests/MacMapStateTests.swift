@@ -63,5 +63,30 @@ struct MacMapStateTests {
         macModel.openInscriptionInCarved("u-1")
         #expect(macModel.carvedShowingDetailOverMap == false)
     }
+
+    @Test("Opening an inscription from another section while Inscriptions is in Map mode shows detail with Back to map")
+    @MainActor
+    func openFromOtherSectionInMapMode() throws {
+        let suite = "wurda-mac-map-cross-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let config = Self.makeConfig()
+        let macModel = MacAppModel(config: config, defaults: defaults)
+        let browser = InscriptionsBrowserState(config: config, defaults: defaults)
+
+        browser.viewMode = .map
+        browser.camera = MapCamera(cx: 50, cy: 20, zoom: 2.0)
+        macModel.selectSection(.runes)
+
+        macModel.openInscriptionInCarved("u-42", showBackToMap: browser.viewMode == .map)
+        #expect(macModel.selectedSection == .inscriptions)
+        #expect(macModel.carvedHistory.current == .inscription("u-42"))
+        #expect(macModel.carvedShowingDetailOverMap == true)
+
+        macModel.backToCarvedMap()
+        #expect(macModel.carvedShowingDetailOverMap == false)
+        #expect(browser.camera == MapCamera(cx: 50, cy: 20, zoom: 2.0))
+    }
 }
 #endif

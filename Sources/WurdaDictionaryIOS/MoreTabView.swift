@@ -570,7 +570,9 @@ public struct MoreTabView: View {
 
     private func consumePendingJumpIfNeeded() async {
         guard showInscriptionsLink, let request = appState.consumePendingMapJump() else { return }
-        let all = (try? await appState.ensureAllInscriptionsLoaded()) ?? []
+        guard let all = try? await appState.ensureAllInscriptionsLoaded() else {
+            return
+        }
         async let facetsTask = appState.ensureMapFacetsLoaded()
         async let gpTask = appState.ensureMapGeometryAndPointsLoaded()
         let (facets, gp) = await (facetsTask, gpTask)
@@ -583,10 +585,10 @@ public struct MoreTabView: View {
             points: gp?.points,
             chips: appState.config.inscriptionFilterChips
         )
+        browser.applyJumpRequest(request, config: appState.config)
         if gp == nil {
             browser.markMapUnavailable()
         }
-        browser.applyJumpRequest(request, config: appState.config)
         if lastUseSplit {
             padShowingInscriptions = true
             padShowingDetailOverMap = false

@@ -345,5 +345,41 @@ struct InscriptionsMapStateTests {
         state.clearWordFilter(restoreDefaultChip: true)
         #expect(state.selectedChipKey == "all")
     }
+
+    @Test("selectCountry filters fallback list and markMapUnavailable clears pending focus")
+    @MainActor
+    func selectCountryAndMarkUnavailable() throws {
+        let suite = "wurda-map-country-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let config = Self.makeConfig()
+        let state = InscriptionsBrowserState(config: config, defaults: defaults)
+        let items = [
+            Self.makeSummary(id: "u-1", signum: "U 1", corpus: "viking-age", country: "SE"),
+            Self.makeSummary(id: "dr-1", signum: "DR 1", corpus: "viking-age", country: "DK"),
+        ]
+        state.configure(
+            inscriptions: items,
+            packGeneration: 1,
+            facets: nil,
+            photoIDs: [],
+            points: nil,
+            chips: []
+        )
+        #expect(state.availableCountries == ["DK", "SE"])
+        state.selectCountry("SE")
+        #expect(state.filteredInscriptions.map(\.id) == ["u-1"])
+        state.selectCountry(nil)
+        #expect(state.filteredInscriptions.count == 2)
+
+        state.applyJumpRequest(
+            InscriptionsMapJumpRequest(focusInscriptionID: "u-1"),
+            config: config
+        )
+        #expect(state.pendingFocusInscriptionID == "u-1")
+        state.markMapUnavailable()
+        #expect(state.pendingFocusInscriptionID == nil)
+    }
 }
 #endif

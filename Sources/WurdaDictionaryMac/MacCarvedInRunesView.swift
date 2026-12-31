@@ -673,7 +673,9 @@ public struct MacCarvedInRunesView: View {
 
     private func consumePendingJumpIfNeeded() async {
         guard let request = appState.consumePendingMapJump() else { return }
-        let all = (try? await appState.ensureAllInscriptionsLoaded()) ?? []
+        guard let all = try? await appState.ensureAllInscriptionsLoaded() else {
+            return
+        }
         async let facetsTask = appState.ensureMapFacetsLoaded()
         async let gpTask = ensureMapLoaded()
         let (facets, gp) = await (facetsTask, gpTask)
@@ -685,11 +687,11 @@ public struct MacCarvedInRunesView: View {
             points: gp?.points,
             chips: appState.config.inscriptionFilterChips
         )
+        macModel.carvedShowingDetailOverMap = false
+        browser.applyJumpRequest(request, config: appState.config)
         if gp == nil {
             browser.markMapUnavailable()
         }
-        macModel.carvedShowingDetailOverMap = false
-        browser.applyJumpRequest(request, config: appState.config)
     }
 
     private func loadInscriptions() async {

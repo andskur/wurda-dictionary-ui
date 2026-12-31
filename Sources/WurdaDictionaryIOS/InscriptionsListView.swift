@@ -109,7 +109,9 @@ public struct InscriptionsTabView: View {
         compactPath = []
         detailPath = []
         showingDetailOverMap = false
-        let all = (try? await appState.ensureAllInscriptionsLoaded()) ?? []
+        guard let all = try? await appState.ensureAllInscriptionsLoaded() else {
+            return
+        }
         async let facetsTask = appState.ensureMapFacetsLoaded()
         async let gpTask = ensureMapLoaded()
         let (facets, gp) = await (facetsTask, gpTask)
@@ -121,10 +123,10 @@ public struct InscriptionsTabView: View {
             points: gp?.points,
             chips: appState.config.inscriptionFilterChips
         )
+        browser.applyJumpRequest(request, config: appState.config)
         if gp == nil {
             browser.markMapUnavailable()
         }
-        browser.applyJumpRequest(request, config: appState.config)
     }
 
     @discardableResult
