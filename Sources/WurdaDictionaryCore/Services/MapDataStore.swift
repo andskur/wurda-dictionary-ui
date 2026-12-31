@@ -158,7 +158,9 @@ public final class InscriptionsBrowserState {
 
     public var viewMode: InscriptionsViewMode {
         didSet {
-            defaults.set(viewMode.rawValue, forKey: viewModeKey)
+            if !suppressPersistViewMode {
+                defaults.set(viewMode.rawValue, forKey: viewModeKey)
+            }
         }
     }
 
@@ -174,6 +176,7 @@ public final class InscriptionsBrowserState {
     }
 
     public var selectedChipKey: String?
+    public var selectedCountry: String?
     public var filterState = InscriptionsFilterState()
     public var wordFilter: InscriptionsWordFilter?
     public var showUnmappedOnly: Bool = false
@@ -185,11 +188,11 @@ public final class InscriptionsBrowserState {
     public var focusSpotKey: String?
     public var sheetExpanded: Bool = false
     public var fitTrigger: Int = 0
-    public var lastListScrollID: String?
     public var lastSheetScrollID: String?
     public var pendingFocusInscriptionID: String?
 
     public private(set) var allInscriptions: [InscriptionSummary] = []
+    public private(set) var availableCountries: [String] = []
     public private(set) var summariesByID: [String: InscriptionSummary] = [:]
     public private(set) var inputsByID: [String: MapInscriptionInput] = [:]
     public private(set) var preparedInscriptions: [PreparedMapInscription] = []
@@ -208,6 +211,7 @@ public final class InscriptionsBrowserState {
     private var activePoints: MapPointsFile?
     private var activeChips: [AppConfig.InscriptionFilterChip] = []
     private var focusedJumpBounds: MapBounds?
+    private var suppressPersistViewMode = false
 
     public init(config: AppConfig, defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -245,6 +249,7 @@ public final class InscriptionsBrowserState {
             || !filterState.materials.isEmpty
             || !filterState.runes.isEmpty
             || !filterState.more.isEmpty
+            || selectedCountry != nil
             || wordFilter != nil
             || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -335,6 +340,7 @@ public final class InscriptionsBrowserState {
             }
             summariesByID = byID
             inputsByID = mappedInputs
+            availableCountries = InscriptionFilterHelper.availableCountries(in: inscriptions)
             loadedPackGeneration = packGeneration
             if let key = selectedChipKey, !chips.contains(where: { $0.key == key }) {
                 selectedChipKey = chips.first?.key
@@ -445,8 +451,28 @@ public final class InscriptionsBrowserState {
         recomputeFiltered(bumpFit: true)
     }
 
+    public func selectCountry(_ code: String?) {
+        guard selectedCountry != code else { return }
+        selectedCountry = code
+        selectedSpotKey = nil
+        focusSpotKey = nil
+        focusedJumpBounds = nil
+        recomputeFiltered(bumpFit: true)
+    }
+
+    public func markMapUnavailable() {
+        pendingFocusInscriptionID = nil
+    }
+
+    public func setViewModeTransient(_ mode: InscriptionsViewMode) {
+        suppressPersistViewMode = true
+        viewMode = mode
+        suppressPersistViewMode = false
+    }
+
     public func clearAllFiltersAndSearch() {
         filterState.clearFacets(keepingPhoto: false)
+        selectedCountry = nil
         query = ""
         filterState.query = ""
         focusedJumpBounds = nil
@@ -463,8 +489,7 @@ public final class InscriptionsBrowserState {
         focusedJumpBounds = nil
         if restoreDefaultChip,
            selectedChipKey == nil,
-           !activeChips.isEmpty,
-           !activeChips.contains(where: { $0.corpusPrefix == nil || $0.corpusPrefix?.isEmpty == true }) {
+           !activeChips.isEmpty {
             selectedChipKey = activeChips.first?.key
         }
         selectedSpotKey = nil
@@ -498,10 +523,12 @@ public final class InscriptionsBrowserState {
 
     public func applyJumpRequest(_ request: InscriptionsMapJumpRequest, config: AppConfig) {
         activeChips = config.inscriptionFilterChips
-        viewMode = .map
+        // Switch to Map for this visit without overwriting the user's persisted List/Map preference.
+        setViewModeTransient(.map)
         showUnmappedOnly = false
         selectedSpotKey = nil
         focusSpotKey = nil
+        selectedCountry = nil
         query = ""
         filterState.query = ""
         filterState.clearFacets(keepingPhoto: false)
@@ -619,7 +646,13 @@ public final class InscriptionsBrowserState {
         }
         scopeTotalCount = scopedCount
         facetCounts = result.counts
-        filteredInscriptions = result.filtered.compactMap { summariesByID[$0.id] }
+        var matched = result.filtered.compactMap { summariesByID[$0.id] }
+        if let selectedCountry {
+            matched = matched.filter {
+                $0.findPlace.country?.uppercased() == selectedCountry.uppercased()
+            }
+        }
+        filteredInscriptions = matched
         rebuildSpotsAndUnmapped()
 
         if let selectedSpotKey, !spots.contains(where: { $0.key == selectedSpotKey }) {

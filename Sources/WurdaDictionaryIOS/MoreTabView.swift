@@ -324,6 +324,12 @@ public struct MoreTabView: View {
                             }
                         )
                         .ignoresSafeArea(edges: .bottom)
+                    } else if appState.mapGeometryLoadFailed {
+                        Text("Map data unavailable.")
+                            .font(WurdaTypography.body)
+                            .foregroundStyle(WurdaColor.textSecondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(WurdaColor.bgPage)
                     } else {
                         ProgressView("Loading map...")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -336,6 +342,8 @@ public struct MoreTabView: View {
                         mapGeometryAndPoints = gp
                         if let gp {
                             browser.updatePoints(gp.points)
+                        } else {
+                            browser.markMapUnavailable()
                         }
                     }
                 }
@@ -562,7 +570,7 @@ public struct MoreTabView: View {
 
     private func consumePendingJumpIfNeeded() async {
         guard showInscriptionsLink, let request = appState.consumePendingMapJump() else { return }
-        let all = await appState.ensureAllInscriptionsLoaded()
+        let all = (try? await appState.ensureAllInscriptionsLoaded()) ?? []
         async let facetsTask = appState.ensureMapFacetsLoaded()
         async let gpTask = appState.ensureMapGeometryAndPointsLoaded()
         let (facets, gp) = await (facetsTask, gpTask)
@@ -575,6 +583,9 @@ public struct MoreTabView: View {
             points: gp?.points,
             chips: appState.config.inscriptionFilterChips
         )
+        if gp == nil {
+            browser.markMapUnavailable()
+        }
         browser.applyJumpRequest(request, config: appState.config)
         if lastUseSplit {
             padShowingInscriptions = true

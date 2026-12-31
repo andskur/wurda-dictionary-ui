@@ -20,6 +20,7 @@ public struct WhereFoundMapCardView: View {
     @State private var nearby: [NearbyMapFind] = []
     @State private var summariesByID: [String: InscriptionSummary] = [:]
     @State private var loaded = false
+    @State private var mapUnavailable = false
 
     public init(
         appState: AppState,
@@ -91,6 +92,11 @@ public struct WhereFoundMapCardView: View {
                                 }
                             }
                         }
+                    } else if mapUnavailable {
+                        Text("Map data unavailable.")
+                            .font(WurdaTypography.body)
+                            .foregroundStyle(WurdaColor.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     } else {
                         Text(WurdaMapCopy.unknownSpotNote)
                             .font(WurdaTypography.body)
@@ -148,8 +154,9 @@ public struct WhereFoundMapCardView: View {
             Task { await appState.ensurePhotosLoaded() }
         }
         async let gpTask = appState.ensureMapGeometryAndPointsLoaded()
-        async let allTask = appState.ensureAllInscriptionsLoaded()
-        let (gp, all) = await (gpTask, allTask)
+        async let allTask = try? appState.ensureAllInscriptionsLoaded()
+        let (gp, loadedAll) = await (gpTask, allTask)
+        let all = loadedAll ?? []
         guard !Task.isCancelled else { return }
 
         geometryAndPoints = gp
@@ -158,9 +165,11 @@ public struct WhereFoundMapCardView: View {
             spots = []
             nearby = []
             fitBounds = nil
+            mapUnavailable = true
             loaded = true
             return
         }
+        mapUnavailable = false
 
         let selfInput = MapInputMapper.input(from: inscription)
         guard let resolvedSelf = MapDataLoader.resolveInscriptionPoint(
@@ -176,58 +185,74 @@ public struct WhereFoundMapCardView: View {
             return
         }
 
-        var byID: [String: InscriptionSummary] = [:]
-        var others: [MapInscriptionInput] = []
-        var ptsByID: [String: ResolvedInscriptionPoint] = [:]
-        byID.reserveCapacity(all.count)
-        others.reserveCapacity(all.count)
-        ptsByID.reserveCapacity(all.count)
+        let cachedPoints = appState.sharedInscriptionsBrowserState.pointsByID
+        let targetID = inscription.id
+        let computed = await Task.detached(priority: .userInitiated) { () -> (
+            summaries: [String: InscriptionSummary],
+            spots: [MapSpot],
+            nearby: [NearbyMapFind]
+        ) in
+            var byID: [String: InscriptionSummary] = [:]
+            var others: [MapInscriptionInput] = []
+            var ptsByID: [String: ResolvedInscriptionPoint] = [:]
+            byID.reserveCapacity(all.count)
+            others.reserveCapacity(all.count)
+            ptsByID.reserveCapacity(all.count)
 
-        for ins in all {
-            byID[ins.id] = ins
-            if ins.id == inscription.id { continue }
-            let mapped = MapInputMapper.input(from: ins)
-            guard let pt = MapDataLoader.resolveInscriptionPoint(
-                id: mapped.id,
-                findPlace: mapped.findPlace,
-                pointsData: gp.points
-            ) else { continue }
-            ptsByID[ins.id] = pt
-            others.append(mapped)
-        }
+            for ins in all {
+                byID[ins.id] = ins
+                if ins.id == targetID { continue }
+                let mapped = MapInputMapper.input(from: ins)
+                let pt: ResolvedInscriptionPoint?
+                if let cached = cachedPoints[ins.id] {
+                    pt = cached
+                } else {
+                    pt = MapDataLoader.resolveInscriptionPoint(
+                        id: mapped.id,
+                        findPlace: mapped.findPlace,
+                        pointsData: gp.points
+                    )
+                }
+                guard let pt else { continue }
+                ptsByID[ins.id] = pt
+                others.append(mapped)
+            }
 
-        let selfKey = MapClustering.spotKeyForCoords(lat: resolvedSelf.lat, lon: resolvedSelf.lon)
-        let selfSpot = MapSpot(
-            key: selfKey,
-            lat: resolvedSelf.lat,
-            lon: resolvedSelf.lon,
-            x: resolvedSelf.x,
-            y: resolvedSelf.y,
-            placeLabel: MapDataLoader.formatPlaceLabel(findPlace: selfInput.findPlace),
-            activeIds: [selfInput.id],
-            earlierIds: [],
-            hasPlacedByHand: resolvedSelf.origin == .villageOrParish,
-            allPlacedByHand: resolvedSelf.origin == .villageOrParish,
-            hasPlacedBySite: resolvedSelf.origin == .townOrSite,
-            allPlacedBySite: resolvedSelf.origin == .townOrSite
-        )
-        let otherSpots = MapClustering.groupIntoSpots(
-            activeInscriptions: [],
-            earlierInscriptions: others,
-            pointsById: ptsByID
-        )
-        let nearbyList = MapNearby.findNearby(
-            selfId: inscription.id,
-            selfPoint: resolvedSelf,
-            candidates: others,
-            pointsById: ptsByID,
-            limit: 4
-        )
+            let selfKey = MapClustering.spotKeyForCoords(lat: resolvedSelf.lat, lon: resolvedSelf.lon)
+            let selfSpot = MapSpot(
+                key: selfKey,
+                lat: resolvedSelf.lat,
+                lon: resolvedSelf.lon,
+                x: resolvedSelf.x,
+                y: resolvedSelf.y,
+                placeLabel: MapDataLoader.formatPlaceLabel(findPlace: selfInput.findPlace),
+                activeIds: [selfInput.id],
+                earlierIds: [],
+                hasPlacedByHand: resolvedSelf.origin == .villageOrParish,
+                allPlacedByHand: resolvedSelf.origin == .villageOrParish,
+                hasPlacedBySite: resolvedSelf.origin == .townOrSite,
+                allPlacedBySite: resolvedSelf.origin == .townOrSite
+            )
+            let otherSpots = MapClustering.groupIntoSpots(
+                activeInscriptions: [],
+                earlierInscriptions: others,
+                pointsById: ptsByID
+            )
+            let nearbyList = MapNearby.findNearby(
+                selfId: targetID,
+                selfPoint: resolvedSelf,
+                candidates: others,
+                pointsById: ptsByID,
+                limit: 4
+            )
+            return (byID, otherSpots + [selfSpot], nearbyList)
+        }.value
+        guard !Task.isCancelled else { return }
 
         selfPoint = resolvedSelf
-        summariesByID = byID
-        spots = otherSpots + [selfSpot]
-        nearby = nearbyList
+        summariesByID = computed.summaries
+        spots = computed.spots
+        nearby = computed.nearby
         fitBounds = MapBounds(
             minX: resolvedSelf.x - 160,
             minY: resolvedSelf.y - 120,
@@ -329,7 +354,7 @@ public struct WordCarvedOnMapView: View {
             return
         }
         async let gpTask = appState.ensureMapGeometryAndPointsLoaded()
-        async let allTask = appState.ensureAllInscriptionsLoaded()
+        async let allTask = try? appState.ensureAllInscriptionsLoaded()
         var uniqueIDs = Set(sampleInscriptionIDs)
         let shouldFetchFull = totalInscriptionCount > uniqueIDs.count
         var fetchedIDs: [String] = []
@@ -338,7 +363,8 @@ public struct WordCarvedOnMapView: View {
                 fetchedIDs = result.attestations.map(\.inscriptionId)
             }
         }
-        let (gp, all) = await (gpTask, allTask)
+        let (gp, loadedAll) = await (gpTask, allTask)
+        let all = loadedAll ?? []
         guard !Task.isCancelled else { return }
 
         if !fetchedIDs.isEmpty {

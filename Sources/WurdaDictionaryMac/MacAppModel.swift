@@ -184,12 +184,7 @@ public final class MacAppModel {
     public var selectedDraftID: String?
     public var wordsQuery = ""
     public var wordsFilter: WordIndexBrowsing.KindFilter = .all
-    public var carvedQuery = ""
-    public var carvedSelectedChipKey: String?
-    public var carvedSelectedCountry: String?
-    public var carvedWithPhotoOnly = false
     public var carvedAllInscriptions: [InscriptionSummary] = []
-    public var carvedAvailableCountries: [String] = []
     public var carvedLoadedPackGeneration: Int = -1
     public var carvedShowingDetailOverMap = false
     @ObservationIgnored private var liveScrollOffsets: [String: CGFloat] = [:]
@@ -209,7 +204,6 @@ public final class MacAppModel {
         self.activeToolbarTitle = config.appDisplayName
         let items = config.macSidebarGroups.flatMap(\.items)
         self.availableItems = items
-        self.carvedSelectedChipKey = config.inscriptionFilterChips.first?.key
 
         if let rawSection = defaults.string(forKey: self.sectionDefaultsKey),
            let section = DictionaryMacItem(rawValue: rawSection),
@@ -369,9 +363,9 @@ public final class MacAppModel {
         selectedSection = .words
     }
 
-    public func openInscriptionInCarved(_ id: String) {
+    public func openInscriptionInCarved(_ id: String, showBackToMap: Bool = false) {
         carvedHistory.open(.inscription(id))
-        carvedShowingDetailOverMap = true
+        carvedShowingDetailOverMap = showBackToMap
         if availableItems.contains(.carvedInRunes) {
             selectedSection = .carvedInRunes
         } else if availableItems.contains(.inscriptions) {

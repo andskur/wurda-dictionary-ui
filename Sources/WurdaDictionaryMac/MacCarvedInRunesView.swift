@@ -170,7 +170,8 @@ public struct MacCarvedInRunesView: View {
                 if browser.wordFilter != nil
                     || hasMapSupport
                     || !appState.config.inscriptionFilterChips.isEmpty
-                    || showsPhotoFilter {
+                    || showsPhotoFilter
+                    || (!hasMapSupport && appState.config.showInscriptionCountryFilter && browser.availableCountries.count > 1) {
                     filterControls
                 }
 
@@ -463,6 +464,31 @@ public struct MacCarvedInRunesView: View {
                     .accessibilityValue(on ? "On" : "Off")
                     .accessibilityIdentifier("inscriptions-with-photo-filter")
                 }
+
+                if !hasMapSupport && appState.config.showInscriptionCountryFilter && browser.availableCountries.count > 1 {
+                    Menu {
+                        Button("All regions") {
+                            browser.selectCountry(nil)
+                        }
+                        ForEach(browser.availableCountries, id: \.self) { code in
+                            Button(AppFormatting.countryName(code)) {
+                                browser.selectCountry(code)
+                            }
+                        }
+                    } label: {
+                        Text(browser.selectedCountry.map { AppFormatting.countryName($0) } ?? "Region")
+                            .font(WurdaTypography.small.weight(.semibold))
+                            .foregroundStyle(browser.selectedCountry == nil ? WurdaColor.textPrimary : accent.accent)
+                            .padding(.horizontal, WurdaSpace.s2 + 2)
+                            .padding(.vertical, 4)
+                            .background(Capsule(style: .continuous).fill(WurdaColor.bgCard))
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .stroke(browser.selectedCountry == nil ? WurdaColor.border : accent.accent, lineWidth: 1)
+                            )
+                    }
+                    .accessibilityIdentifier("inscriptions-region-filter")
+                }
             }
         }
     }
@@ -611,6 +637,12 @@ public struct MacCarvedInRunesView: View {
                         browser.selectSpot(spot)
                     }
                 )
+            } else if appState.mapGeometryLoadFailed {
+                Text("Map data unavailable.")
+                    .font(WurdaTypography.body)
+                    .foregroundStyle(WurdaColor.textSecondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(WurdaColor.bgPage)
             } else {
                 ProgressView("Loading map...")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -630,6 +662,8 @@ public struct MacCarvedInRunesView: View {
             mapGeometryAndPoints = loaded
             if let loaded {
                 browser.updatePoints(loaded.points)
+            } else {
+                browser.markMapUnavailable()
             }
         }
         let facets = await appState.ensureMapFacetsLoaded()
@@ -639,7 +673,7 @@ public struct MacCarvedInRunesView: View {
 
     private func consumePendingJumpIfNeeded() async {
         guard let request = appState.consumePendingMapJump() else { return }
-        let all = await appState.ensureAllInscriptionsLoaded()
+        let all = (try? await appState.ensureAllInscriptionsLoaded()) ?? []
         async let facetsTask = appState.ensureMapFacetsLoaded()
         async let gpTask = ensureMapLoaded()
         let (facets, gp) = await (facetsTask, gpTask)
@@ -651,6 +685,9 @@ public struct MacCarvedInRunesView: View {
             points: gp?.points,
             chips: appState.config.inscriptionFilterChips
         )
+        if gp == nil {
+            browser.markMapUnavailable()
+        }
         macModel.carvedShowingDetailOverMap = false
         browser.applyJumpRequest(request, config: appState.config)
     }
@@ -683,37 +720,38 @@ public struct MacCarvedInRunesView: View {
                 browser.updateFacets(facets)
             }
         }
-        let loaded = await appState.ensureAllInscriptionsLoaded()
-        guard !Task.isCancelled else { return }
-        if loaded.isEmpty && appState.engine == nil {
-            loadError = "Dictionary engine is unavailable."
-            isLoading = false
-            return
-        }
-        macModel.carvedAllInscriptions = loaded
-        macModel.carvedAvailableCountries = InscriptionFilterHelper.availableCountries(in: loaded)
-        macModel.carvedLoadedPackGeneration = packGen
-        browser.configure(
-            inscriptions: loaded,
-            packGeneration: packGen,
-            facets: appState.mapFacets,
-            photoIDs: appState.inscriptionIDsWithBundledPhoto,
-            points: appState.mapGeometryAndPoints?.points,
-            chips: appState.config.inscriptionFilterChips
-        )
-        if isMapMode {
-            await ensureMapLoaded()
-        }
-        let pool = browser.filteredInscriptions.isEmpty ? loaded : browser.filteredInscriptions
-        let preferred: InscriptionSummary? = {
-            if let signum = appState.config.macPreferredInscriptionSignum,
-               let match = pool.first(where: { $0.signum == signum }) {
-                return match
+        do {
+            let loaded = try await appState.ensureAllInscriptionsLoaded()
+            guard !Task.isCancelled else { return }
+            macModel.carvedAllInscriptions = loaded
+            macModel.carvedLoadedPackGeneration = packGen
+            browser.configure(
+                inscriptions: loaded,
+                packGeneration: packGen,
+                facets: appState.mapFacets,
+                photoIDs: appState.inscriptionIDsWithBundledPhoto,
+                points: appState.mapGeometryAndPoints?.points,
+                chips: appState.config.inscriptionFilterChips
+            )
+            if isMapMode {
+                await ensureMapLoaded()
             }
-            return pool.first
-        }()
-        if let preferred {
-            macModel.carvedHistory.seedIfEmpty(.inscription(preferred.id))
+            let pool = browser.filteredInscriptions.isEmpty ? loaded : browser.filteredInscriptions
+            let preferred: InscriptionSummary? = {
+                if let signum = appState.config.macPreferredInscriptionSignum,
+                   let match = pool.first(where: { $0.signum == signum }) {
+                    return match
+                }
+                return pool.first
+            }()
+            if let preferred {
+                macModel.carvedHistory.seedIfEmpty(.inscription(preferred.id))
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            loadError = appState.engine == nil
+                ? "Dictionary engine is unavailable."
+                : "Could not load inscriptions."
         }
         isLoading = false
     }

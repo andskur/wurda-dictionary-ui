@@ -362,6 +362,7 @@ public struct AppConfig: Sendable, Equatable {
     public let inscriptionsCredit: String
     public let mapOutlineCredit: String
     public let mapPlacesCredit: String
+    public let mapFacetsCredit: String
     public let licencesSubtitle: String
     public let wiktionaryCreditShort: String
     public let wiktionaryCreditFull: String
@@ -457,7 +458,8 @@ public struct AppConfig: Sendable, Equatable {
         settingsKeyPrefix: String = "",
         inscriptionsCredit: String = "Based on the Scandinavian Runic-text Database, Uppsala University (ODbL)",
         mapOutlineCredit: String = "Map outline: Natural Earth (public domain)",
-        mapPlacesCredit: String = "Places: Rundata, and Wikidata (CC0) for towns and sites",
+        mapPlacesCredit: String = "Find places: Rundata (ODbL 1.0 / DbCL 1.0); towns and sites: Wikidata (CC0)",
+        mapFacetsCredit: String = "Filter data: derived from Rundata (ODbL 1.0 / DbCL 1.0) and RuneS (CC BY-SA 4.0)",
         licencesSubtitle: String,
         wiktionaryCreditShort: String = "Dictionary data: Wiktionary via kaikki.org (CC BY-SA 4.0).",
         wiktionaryCreditFull: String = "Dictionary data: English Wiktionary contributors via kaikki.org (wiktextract; Tatu Ylonen, LREC 2022) and Wurda contributors, licensed under CC BY-SA 4.0.",
@@ -543,6 +545,7 @@ public struct AppConfig: Sendable, Equatable {
         self.inscriptionsCredit = inscriptionsCredit
         self.mapOutlineCredit = mapOutlineCredit
         self.mapPlacesCredit = mapPlacesCredit
+        self.mapFacetsCredit = mapFacetsCredit
         self.licencesSubtitle = licencesSubtitle
         self.wiktionaryCreditShort = wiktionaryCreditShort
         self.wiktionaryCreditFull = wiktionaryCreditFull

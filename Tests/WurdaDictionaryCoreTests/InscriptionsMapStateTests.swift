@@ -289,6 +289,8 @@ struct InscriptionsMapStateTests {
         )
         state.applyJumpRequest(wordJump, config: config)
         #expect(state.viewMode == .map)
+        // Jump must not overwrite the user's persisted List preference.
+        #expect(defaults.string(forKey: "test.inscriptions.viewMode") == nil)
         #expect(state.selectedChipKey == nil)
         #expect(state.filteredInscriptions.count == 3)
 
@@ -318,11 +320,30 @@ struct InscriptionsMapStateTests {
         ))
     }
 
-    @Test("AppConfig exposes default Natural Earth and Rundata/Wikidata map credits")
+    @Test("AppConfig exposes Natural Earth, Rundata/Wikidata, and RuneS map credits")
     func mapCreditsDefaults() {
         let config = Self.makeConfig()
         #expect(config.mapOutlineCredit == "Map outline: Natural Earth (public domain)")
-        #expect(config.mapPlacesCredit == "Places: Rundata, and Wikidata (CC0) for towns and sites")
+        #expect(config.mapPlacesCredit == "Find places: Rundata (ODbL 1.0 / DbCL 1.0); towns and sites: Wikidata (CC0)")
+        #expect(config.mapFacetsCredit == "Filter data: derived from Rundata (ODbL 1.0 / DbCL 1.0) and RuneS (CC BY-SA 4.0)")
+    }
+
+    @Test("Dismissing word chip restores first chip even when an All chip exists")
+    @MainActor
+    func wordDismissRestoresAllChip() throws {
+        let suite = "wurda-map-allchip-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let chips = [
+            AppConfig.InscriptionFilterChip(key: "all", title: "All", corpusPrefix: nil),
+            AppConfig.InscriptionFilterChip(key: "viking-age", title: "Viking Age", corpusPrefix: "viking-age"),
+        ]
+        let config = Self.makeConfig(chips: chips)
+        let state = InscriptionsBrowserState(config: config, defaults: defaults)
+        state.selectedChipKey = nil
+        state.clearWordFilter(restoreDefaultChip: true)
+        #expect(state.selectedChipKey == "all")
     }
 }
 #endif

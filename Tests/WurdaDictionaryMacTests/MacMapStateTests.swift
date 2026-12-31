@@ -50,7 +50,7 @@ struct MacMapStateTests {
         browser.camera = MapCamera(cx: 120.5, cy: -80.25, zoom: 1.8)
         browser.selectedSpotKey = "59.8500,17.6400"
 
-        macModel.openInscriptionInCarved("u-1")
+        macModel.openInscriptionInCarved("u-1", showBackToMap: true)
         #expect(macModel.carvedShowingDetailOverMap == true)
         #expect(macModel.canGoBack == true)
 
@@ -58,6 +58,10 @@ struct MacMapStateTests {
         #expect(macModel.carvedShowingDetailOverMap == false)
         #expect(browser.camera == MapCamera(cx: 120.5, cy: -80.25, zoom: 1.8))
         #expect(browser.selectedSpotKey == "59.8500,17.6400")
+
+        // Opening without map mode does not enable Back to the map.
+        macModel.openInscriptionInCarved("u-1")
+        #expect(macModel.carvedShowingDetailOverMap == false)
     }
 }
 #endif

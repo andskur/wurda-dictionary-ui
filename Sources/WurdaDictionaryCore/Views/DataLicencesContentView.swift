@@ -110,6 +110,11 @@ public struct DataLicencesContentView: View {
                                 .foregroundStyle(WurdaColor.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .wurdaSelectableText()
+                            Text(config.mapFacetsCredit)
+                                .font(WurdaTypography.small)
+                                .foregroundStyle(WurdaColor.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .wurdaSelectableText()
                         }
                         HStack(spacing: WurdaSpace.s4) {
                             Link("Read \(config.inscriptionsLicenseName)", destination: config.inscriptionsLicenseURL)

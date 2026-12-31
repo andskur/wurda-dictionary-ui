@@ -29,9 +29,10 @@ public final class AppState {
     #if os(iOS) || os(macOS)
     public private(set) var mapFacets: InscriptionsFacetsFile?
     public private(set) var mapGeometryAndPoints: MapDataStore.GeometryAndPoints?
+    public private(set) var mapGeometryLoadFailed: Bool = false
     public private(set) var cachedInscriptionsList: [InscriptionSummary] = []
     public var pendingMapJump: InscriptionsMapJumpRequest?
-    public var sharedInscriptionsBrowserState: InscriptionsBrowserState?
+    public let sharedInscriptionsBrowserState: InscriptionsBrowserState
     #endif
     public var catalog: Catalog? {
         if case .ready(let metadata) = phase {
@@ -51,7 +52,7 @@ public final class AppState {
     #if os(iOS) || os(macOS)
     private var mapFacetsLoadTask: Task<InscriptionsFacetsFile?, Never>?
     private var mapGeometryLoadTask: Task<MapDataStore.GeometryAndPoints?, Never>?
-    private var inscriptionsListLoadTask: Task<[InscriptionSummary], Never>?
+    private var inscriptionsListLoadTask: Task<[InscriptionSummary], Error>?
     private var cachedInscriptionsPackGeneration: Int = -1
     #endif
     private let onBeforeFirstLoad: (@MainActor () -> Void)?
@@ -88,6 +89,9 @@ public final class AppState {
         self.savedDataURL = savedDataURL
         self.syncStateURL = syncStateURL
         self.hasLoadedPhotos = (config.photosSubdirectory == nil)
+        #if os(iOS) || os(macOS)
+        self.sharedInscriptionsBrowserState = InscriptionsBrowserState(config: config)
+        #endif
 
         let loaded = SavedDataStore.load(from: savedDataURL)
         self.savedWords = loaded.savedWords
@@ -298,11 +302,16 @@ public final class AppState {
     }
 
     public func ensureMapGeometryAndPointsLoaded() async -> MapDataStore.GeometryAndPoints? {
-        guard let subdir = config.mapSubdirectory else { return nil }
+        guard let subdir = config.mapSubdirectory else {
+            mapGeometryLoadFailed = true
+            return nil
+        }
         if let mapGeometryAndPoints { return mapGeometryAndPoints }
+        if mapGeometryLoadFailed { return nil }
         if let task = mapGeometryLoadTask {
             let loaded = await task.value
             mapGeometryAndPoints = loaded
+            mapGeometryLoadFailed = (loaded == nil)
             return loaded
         }
         let activeBundle = bundle
@@ -312,32 +321,42 @@ public final class AppState {
         mapGeometryLoadTask = task
         let loaded = await task.value
         mapGeometryAndPoints = loaded
+        mapGeometryLoadFailed = (loaded == nil)
         return loaded
     }
 
-    public func ensureAllInscriptionsLoaded() async -> [InscriptionSummary] {
+    public func ensureAllInscriptionsLoaded() async throws -> [InscriptionSummary] {
         let currentGen = packGeneration
         if cachedInscriptionsPackGeneration == currentGen && !cachedInscriptionsList.isEmpty {
             return cachedInscriptionsList
         }
-        if cachedInscriptionsPackGeneration == currentGen, let task = inscriptionsListLoadTask {
-            let loaded = await task.value
-            if cachedInscriptionsPackGeneration == packGeneration {
+        guard let engine else {
+            throw PackStartupError.packOpenFailed("Dictionary engine is unavailable.")
+        }
+        let activeTask: Task<[InscriptionSummary], Error>
+        if cachedInscriptionsPackGeneration == currentGen, let existing = inscriptionsListLoadTask {
+            activeTask = existing
+        } else {
+            cachedInscriptionsPackGeneration = currentGen
+            let created = Task<[InscriptionSummary], Error> {
+                try await engine.inscriptions().inscriptions
+            }
+            inscriptionsListLoadTask = created
+            activeTask = created
+        }
+        do {
+            let loaded = try await activeTask.value
+            if packGeneration == currentGen {
                 cachedInscriptionsList = loaded
             }
             return loaded
+        } catch {
+            if packGeneration == currentGen {
+                inscriptionsListLoadTask = nil
+                cachedInscriptionsPackGeneration = -1
+            }
+            throw error
         }
-        guard let engine else { return [] }
-        cachedInscriptionsPackGeneration = currentGen
-        let task = Task<[InscriptionSummary], Never> {
-            (try? await engine.inscriptions().inscriptions) ?? []
-        }
-        inscriptionsListLoadTask = task
-        let loaded = await task.value
-        if packGeneration == currentGen {
-            cachedInscriptionsList = loaded
-        }
-        return loaded
     }
 
     public func requestOpenMapForWord(entryID: String, displayLemma: String, inscriptionIDs: Set<String>) {
@@ -360,12 +379,7 @@ public final class AppState {
     }
 
     public func inscriptionsBrowserState() -> InscriptionsBrowserState {
-        if let existing = sharedInscriptionsBrowserState {
-            return existing
-        }
-        let created = InscriptionsBrowserState(config: config)
-        sharedInscriptionsBrowserState = created
-        return created
+        sharedInscriptionsBrowserState
     }
     #endif
 
@@ -424,6 +438,7 @@ public final class AppState {
             mapFacetsLoadTask = nil
             mapGeometryAndPoints = nil
             mapGeometryLoadTask = nil
+            mapGeometryLoadFailed = false
             cachedInscriptionsList = []
             inscriptionsListLoadTask = nil
             cachedInscriptionsPackGeneration = -1

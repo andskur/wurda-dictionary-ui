@@ -92,6 +92,11 @@ public struct MacAboutWindowView: View {
                             .foregroundStyle(WurdaColor.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .wurdaSelectableText()
+                        Text(config.mapFacetsCredit)
+                            .font(WurdaTypography.small)
+                            .foregroundStyle(WurdaColor.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .wurdaSelectableText()
                     }
                     ForEach(config.additionalDictionaryCredits) { credit in
                         Text("\(credit.title): \(credit.body)")
