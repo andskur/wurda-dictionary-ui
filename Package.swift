@@ -16,7 +16,7 @@ let package = Package(
         .executable(name: "WordIndexGenerator", targets: ["WordIndexGenerator"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/andskur/wurda-swift.git", exact: "0.14.0"),
+        .package(url: "https://github.com/andskur/wurda-swift.git", exact: "0.15.0"),
         .package(url: "https://github.com/andskur/wurda-design.git", exact: "0.2.0"),
     ],
     targets: [

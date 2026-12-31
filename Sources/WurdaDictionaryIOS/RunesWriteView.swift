@@ -15,11 +15,13 @@ public struct RunesWriteView: View {
     private struct WriteKey: Equatable, Sendable {
         let query: String
         let pairing: String
+        let bindrunes: Bool
         let packGeneration: Int
     }
 
     @State private var inputText: String
     @State private var selectedPairingId: String
+    @State private var useBindrunes = false
     @State private var result: WriteResult?
     @State private var attestations: [Attestation] = []
     @State private var errorMessage: String?
@@ -47,6 +49,14 @@ public struct RunesWriteView: View {
 
     private var activeRunicFontName: String? {
         appState.config.customRunicFontName(forScriptId: activeVariant?.scriptId)
+    }
+
+    private var canUseBindrunes: Bool {
+        BindruneHelper.supportsBindrunes(pairingId: selectedPairingId)
+    }
+
+    private var effectiveBindrunes: Bool {
+        canUseBindrunes && useBindrunes
     }
 
     private var trimmedInput: String {
@@ -128,6 +138,17 @@ public struct RunesWriteView: View {
                     runicFontName: activeRunicFontName
                 )
 
+                if effectiveBindrunes {
+                    Text("Other programs show the runes one by one unless they use our font.")
+                        .font(WurdaTypography.small)
+                        .foregroundStyle(WurdaColor.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if canUseBindrunes {
+                    BindrunesToggleCard(isOn: $useBindrunes)
+                }
+
                 HStack(spacing: WurdaSpace.s3) {
                     Button {
                         UIPasteboard.general.string = result.text
@@ -200,6 +221,10 @@ public struct RunesWriteView: View {
             copiedNotice = false
             runWrite()
         }
+        .onChange(of: useBindrunes) { _, _ in
+            copiedNotice = false
+            runWrite(immediate: true)
+        }
     }
 
     private func whyRunesCard(_ result: WriteResult) -> some View {
@@ -266,7 +291,8 @@ public struct RunesWriteView: View {
             return
         }
         let pairing = selectedPairingId
-        let key = WriteKey(query: query, pairing: pairing, packGeneration: appState.packGeneration)
+        let bindrunes = effectiveBindrunes
+        let key = WriteKey(query: query, pairing: pairing, bindrunes: bindrunes, packGeneration: appState.packGeneration)
         guard loadGate.shouldLoad(for: key) else { return }
         guard let engine = appState.engine else { return }
 
@@ -282,7 +308,8 @@ public struct RunesWriteView: View {
                     separator: .space,
                     direction: nil,
                     maxAlternatives: 3,
-                    trace: true
+                    trace: true,
+                    bindrunes: bindrunes
                 ))
                 guard !Task.isCancelled else { return }
                 result = writeRes

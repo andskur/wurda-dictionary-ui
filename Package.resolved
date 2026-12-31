@@ -1,5 +1,5 @@
 {
-  "originHash" : "a481b9d88b32c1cfdb05afa5f2e1e4fa7de497e9bbbc34c4e41b05eb53ca03e1",
+  "originHash" : "cd3d69676ef0193663c6a4ea4a46afd28380520fde36682b8764764d1db24d71",
   "pins" : [
     {
       "identity" : "wurda-design",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/andskur/wurda-swift.git",
       "state" : {
-        "revision" : "95bfe325b725be170ec367cac5c0e82a362f9c8f",
-        "version" : "0.14.0"
+        "revision" : "5f1f65cc0387c87f37410ca8c783f3f85b35fc42",
+        "version" : "0.15.0"
       }
     }
   ],

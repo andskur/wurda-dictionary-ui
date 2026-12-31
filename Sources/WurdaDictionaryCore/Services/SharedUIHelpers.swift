@@ -184,7 +184,7 @@ public enum InscriptionFilterHelper {
         withPhotoOnly: Bool = false,
         photoIDs: Set<String> = []
     ) -> [InscriptionSummary] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmed = BindruneHelper.stripZWJ(query).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let prefix: String? = selectedChipKey.flatMap { key in
             config.inscriptionFilterChips.first(where: { $0.key == key })?.corpusPrefix
         }
@@ -210,7 +210,7 @@ public enum InscriptionFilterHelper {
             if let country = item.findPlace.country, AppFormatting.countryName(country).lowercased().contains(trimmed) {
                 return true
             }
-            if let runes = item.runes, runes.contains(trimmed) { return true }
+            if let runes = item.runes, BindruneHelper.stripZWJ(runes).contains(trimmed) { return true }
             return false
         }
     }

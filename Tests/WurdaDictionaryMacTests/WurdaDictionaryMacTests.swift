@@ -3,7 +3,9 @@ import CoreText
 import Foundation
 import SwiftUI
 import Testing
+import Wurda
 import WurdaDesign
+import WurdaDesignUI
 @testable import WurdaDictionaryCore
 @testable import WurdaDictionaryMac
 
@@ -196,6 +198,94 @@ struct WurdaDictionaryMacTests {
         let customImage = try #require(MacRuneImageRenderer.renderImage(customPayload))
         #expect(customImage.size.width > 0)
         #expect(customImage.size.height > 0)
+    }
+
+    @Test("MacRuneImageRenderer renders bindrunes as joined ligatures distinct from plain pairs")
+    @MainActor
+    func bindruneShareImageAndSnapshots() throws {
+        WurdaFonts.registerAll()
+        let plainData = try #require(MacRuneImageRenderer.renderPNGData(MacRuneSharePayload(
+            runes: "ᛌᛁᚵᚢᚱᚦᚱ ᚮᚴ ᛆᚱᚿᛆᚱ",
+            transliteration: "sigurþr ok arnar",
+            labelKind: "reconstructed",
+            scriptName: "Medieval runes"
+        )))
+        let joinedData = try #require(MacRuneImageRenderer.renderPNGData(MacRuneSharePayload(
+            runes: "ᛌᛁᚵᚢᚱᚦᚱ ᚮ\u{200D}ᚴ ᛆ\u{200D}ᚱᚿᛆ\u{200D}ᚱ",
+            transliteration: "sigurþr ok arnar",
+            labelKind: "reconstructed",
+            scriptName: "Medieval runes"
+        )))
+        #expect(joinedData != plainData)
+
+        if let dirPath = ProcessInfo.processInfo.environment["WURDA_BIND_SHOTS_DIR"], !dirPath.isEmpty {
+            let outURL = URL(fileURLWithPath: dirPath, isDirectory: true)
+            try FileManager.default.createDirectory(at: outURL, withIntermediateDirectories: true)
+            try joinedData.write(to: outURL.appendingPathComponent("share-card-medieval.png"))
+
+            let combos = [
+                BindruneCombination(runes: "ᛆᚱ", letters: "ar", finds: 265, drawn: true),
+                BindruneCombination(runes: "ᚮᚴ", letters: "ok", finds: 100, drawn: true),
+                BindruneCombination(runes: "ᚮᛋ", letters: "os", finds: 1, drawn: false),
+            ]
+
+            func savePNG<V: View>(_ view: V, name: String, scheme: ColorScheme) throws {
+                let hosted = view
+                    .environment(\.colorScheme, scheme)
+                    .padding(20)
+                    .frame(width: 440, alignment: .leading)
+                    .background(scheme == .dark ? Color(red: 0.11, green: 0.10, blue: 0.09) : Color(red: 0.97, green: 0.96, blue: 0.93))
+                let renderer = ImageRenderer(content: hosted)
+                renderer.scale = 2.0
+                renderer.isOpaque = true
+                let img = try #require(renderer.nsImage)
+                let tiff = try #require(img.tiffRepresentation)
+                let rep = try #require(NSBitmapImageRep(data: tiff))
+                let png = try #require(rep.representation(using: .png, properties: [:]))
+                try png.write(to: outURL.appendingPathComponent(name))
+            }
+
+            for (scheme, tag) in [(ColorScheme.light, "light"), (ColorScheme.dark, "dark")] {
+                try savePNG(
+                    BindruneInscriptionPanel(
+                        runes: "ᚼᚢᚿᛑᚱᛆᚦ ᛬ ᛆ\u{200D}ᚱ ᛫ ᚮ\u{200D}ᚴ ᛫ ᛆᛁᚿᚢ",
+                        transliteration: "hundraþ : a^r · o^k · ainu",
+                        status: .attested,
+                        combinations: combos,
+                        initialSelectedIndex: 1
+                    ),
+                    name: "find-drawn-\(tag).png",
+                    scheme: scheme
+                )
+                try savePNG(
+                    BindruneInscriptionPanel(
+                        runes: "ᛆ ᛬ ᛏᚮ\u{200D}ᛋ᛫ᛑᛆᚼᛁᚿᚮᛘ",
+                        transliteration: "a : to^s·dahinom",
+                        status: .attested,
+                        combinations: combos,
+                        initialSelectedIndex: 1
+                    ),
+                    name: "find-undrawn-\(tag).png",
+                    scheme: scheme
+                )
+                try savePNG(
+                    VStack(alignment: .leading, spacing: 12) {
+                        RunePanel(
+                            runes: "ᛌᛁᚵᚢᚱᚦᚱ ᚮ\u{200D}ᚴ ᛆ\u{200D}ᚱᚿᛆ\u{200D}ᚱ",
+                            transliteration: "sigurþr ok arnar",
+                            scriptName: "Medieval runes",
+                            status: .reconstructed
+                        )
+                        Text("Other programs show the runes one by one unless they use our font.")
+                            .font(WurdaTypography.small)
+                            .foregroundStyle(WurdaColor.textSecondary)
+                        BindrunesToggleCard(isOn: .constant(true))
+                    },
+                    name: "write-bindrunes-\(tag).png",
+                    scheme: scheme
+                )
+            }
+        }
     }
 }
 #endif
