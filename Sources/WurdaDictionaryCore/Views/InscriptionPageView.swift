@@ -21,6 +21,7 @@ public struct InscriptionPageView: View {
     let onLoadedInscription: ((String, String?) -> Void)?
 
     @State private var inscription: InscriptionResult?
+    @State private var bindruneCombinations: [BindruneCombination]?
     @State private var entryLemmasByID: [String: String] = [:]
     @State private var photoContent: InscriptionPhotoContent = .none
     @State private var loadGate = ScreenLoadGate<InscriptionLoadKey>()
@@ -176,6 +177,24 @@ public struct InscriptionPageView: View {
         let runicFontName = appState.config.inscriptionRunicFontName(runeVariant: ins.runeVariant)
         if let runes = trimmedRunes, !runes.isEmpty {
             VStack(alignment: .leading, spacing: WurdaSpace.s2) {
+                #if !os(watchOS)
+                if runicFontName == nil && BindruneHelper.hasBindrune(runes) {
+                    BindruneInscriptionPanel(
+                        runes: runes,
+                        transliteration: cleanTranslit,
+                        status: .attested,
+                        combinations: bindruneCombinations
+                    )
+                } else {
+                    RunePanel(
+                        runes: runes,
+                        transliteration: cleanTranslit,
+                        scriptName: "",
+                        status: .attested,
+                        runicFontName: runicFontName
+                    )
+                }
+                #else
                 RunePanel(
                     runes: runes,
                     transliteration: cleanTranslit,
@@ -183,6 +202,7 @@ public struct InscriptionPageView: View {
                     status: .attested,
                     runicFontName: runicFontName
                 )
+                #endif
                 if let note = trimmedNote, !note.isEmpty {
                     Text(note)
                         .font(WurdaTypography.small)
@@ -320,6 +340,7 @@ public struct InscriptionPageView: View {
         if loadGate.shouldClearExistingContent(for: key) {
             loadGate.reset()
             inscription = nil
+            bindruneCombinations = nil
             entryLemmasByID = [:]
             photoContent = .none
             onLoadedInscription?(idOrSignum, nil)
@@ -343,6 +364,12 @@ public struct InscriptionPageView: View {
             guard !Task.isCancelled else { return }
             inscription = loaded
             photoContent = resolvedPhotos
+            if BindruneHelper.hasBindrune(loaded.runes),
+               let scriptId = BindruneHelper.scriptId(for: loaded) {
+                bindruneCombinations = (try? await engine.bindrunes(scriptId))?.combinations
+            } else {
+                bindruneCombinations = nil
+            }
             onLoadedInscription?(displayTitle(for: loaded), loaded.runes)
             if let index = appState.wordIndex {
                 var map: [String: String] = [:]

@@ -94,6 +94,7 @@ public actor EngineService {
     public let metadata: LoadedPackMetadata
     public let wordIndex: WordIndex
     public let catalog: Catalog?
+    private var bindrunesCache: [String: BindrunesResult] = [:]
 
     public init(engine: Wurda, metadata: LoadedPackMetadata, wordIndex: WordIndex, catalog: Catalog? = nil) {
         self.engine = engine
@@ -299,6 +300,15 @@ public actor EngineService {
 
     public func write(_ request: WriteRequest) throws -> WriteResult {
         try engine.write(request)
+    }
+
+    public func bindrunes(_ script: String) throws -> BindrunesResult {
+        if let cached = bindrunesCache[script] {
+            return cached
+        }
+        let fetched = try engine.bindrunes(script)
+        bindrunesCache[script] = fetched
+        return fetched
     }
 
     public func read(_ request: ReadRequest) throws -> ReadResult {

@@ -22,10 +22,12 @@ public struct MacRunesView: View {
     private struct RunesKey: Equatable, Sendable {
         let query: String
         let pairing: String
+        let bindrunes: Bool
         let packGeneration: Int
     }
 
     @State private var writeInput: String
+    @State private var useBindrunes = false
     @State private var writeResult: WriteResult?
     @State private var attestations: [Attestation] = []
     @State private var writeError: String?
@@ -61,6 +63,14 @@ public struct MacRunesView: View {
 
     private var activeRunicFontName: String? {
         appState.config.customRunicFontName(forScriptId: activeVariant?.scriptId)
+    }
+
+    private var canUseBindrunes: Bool {
+        BindruneHelper.supportsBindrunes(pairingId: selectedPairingId)
+    }
+
+    private var effectiveBindrunes: Bool {
+        canUseBindrunes && useBindrunes
     }
 
     private var keyboardKeys: [WurdaRuneKeyItem] {
@@ -154,6 +164,9 @@ public struct MacRunesView: View {
         .onChange(of: writeInput) { _, _ in
             runWrite(immediate: false)
         }
+        .onChange(of: useBindrunes) { _, _ in
+            runWrite(immediate: true)
+        }
         .onChange(of: readInput) { _, _ in
             runRead(immediate: false)
         }
@@ -246,6 +259,17 @@ public struct MacRunesView: View {
                 fontSize: Self.runeFontSize(for: result.text, panelInnerWidth: panelWidth - WurdaSpace.s6 * 2),
                 runicFontName: activeRunicFontName
             )
+
+            if effectiveBindrunes {
+                Text("Other programs show the runes one by one unless they use our font.")
+                    .font(WurdaTypography.small)
+                    .foregroundStyle(WurdaColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if canUseBindrunes {
+                BindrunesToggleCard(isOn: $useBindrunes)
+            }
 
             let firstAtt = attestations.first
             if availableWidth >= 620, let firstAtt {
@@ -471,9 +495,10 @@ public struct MacRunesView: View {
             return
         }
         let pairing = selectedPairingId
+        let bindrunes = effectiveBindrunes
         let scriptName = activeScriptName
         let fontName = activeRunicFontName
-        let key = RunesKey(query: query, pairing: pairing, packGeneration: appState.packGeneration)
+        let key = RunesKey(query: query, pairing: pairing, bindrunes: bindrunes, packGeneration: appState.packGeneration)
         guard writeGate.shouldLoad(for: key) else {
             if let existing = writeResult {
                 macModel.activeToolRunes = existing.text
@@ -494,7 +519,8 @@ public struct MacRunesView: View {
                     separator: .space,
                     direction: nil,
                     maxAlternatives: 3,
-                    trace: true
+                    trace: true,
+                    bindrunes: bindrunes
                 ))
                 guard !Task.isCancelled else { return }
                 writeResult = res
@@ -535,7 +561,7 @@ public struct MacRunesView: View {
             return
         }
         let pairing = selectedPairingId
-        let key = RunesKey(query: query, pairing: pairing, packGeneration: appState.packGeneration)
+        let key = RunesKey(query: query, pairing: pairing, bindrunes: false, packGeneration: appState.packGeneration)
         guard readGate.shouldLoad(for: key) else {
             macModel.activeToolRunes = query
             return
