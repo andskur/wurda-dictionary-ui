@@ -857,4 +857,52 @@ struct WurdaDictionaryCoreTests {
         #expect(AlphabetConfig.protoGermanic.letterOrder.last == "-")
         #expect(!AlphabetConfig.protoGermanic.letterOrder.contains("ǫ\u{0301}"))
     }
+
+    @Test("Font credits preserve per-font licences including MIT and OFL")
+    @MainActor
+    func fontCreditsPreservePerFontLicences() {
+        let mitCredit = AppConfig.FontCredit(
+            name: "Wurda Runes",
+            copyright: "Copyright (c) Wurda contributors (MIT License)",
+            licenseName: "MIT License"
+        )
+        let oflCredit = AppConfig.FontCredit(
+            name: "Noto Sans Runic",
+            copyright: "Copyright 2022 The Noto Project Authors"
+        )
+        #expect(mitCredit.licenseName == "MIT License")
+        #expect(oflCredit.licenseName == "SIL OFL 1.1")
+
+        let config = AppConfig(
+            appDisplayName: "Test Dictionary",
+            languageName: "Test",
+            languageCode: "gem-pro",
+            defaultPairingId: "gem-pro.elder-futhark",
+            scriptName: "Elder Futhark",
+            orthographyNote: "Test note.",
+            lexiconPackPrefixes: ["wurda-lexicon-test-"],
+            inscriptionsPackPrefixes: ["wurda-inscriptions-test-"],
+            accent: .red,
+            alphabetConfig: .protoGermanic,
+            treatUnknownPOSAsAffixOnlyWithHyphen: false,
+            wordOfTheDayStrategy: .attestedPool(allowedPOS: ["noun"], excludedIDs: []),
+            carvedInRunes: [],
+            licencesSubtitle: "Test",
+            appLicenseSummary: "MIT",
+            fontCredits: [mitCredit, oflCredit],
+            appSourceURL: URL(string: "https://example.com")!
+        )
+        let metadata = LoadedPackMetadata(
+            lexiconVersion: "2026.12.27-1",
+            inscriptionsVersion: "2026.12.27-1",
+            lexiconPackVersions: ["2026.12.27-1"],
+            inscriptionsPackVersions: ["2026.12.27-1"],
+            entryCount: 1,
+            inscriptionCount: 1,
+            wurdaVersion: "0.14.0",
+            attributions: []
+        )
+        let view = DataLicencesContentView(config: config, metadata: metadata)
+        #expect(view.config.fontCredits.map { $0.licenseName } == ["MIT License", "SIL OFL 1.1"])
+    }
 }

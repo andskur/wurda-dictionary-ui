@@ -167,7 +167,7 @@ public struct DataLicencesContentView: View {
                     }
                 }
 
-                SectionCard(title: "Bundled fonts (SIL OFL 1.1)") {
+                SectionCard(title: "Bundled fonts") {
                     VStack(alignment: .leading, spacing: WurdaSpace.s2) {
                         Text("All fonts are bundled locally. None are fetched from a network.")
                             .font(WurdaTypography.small)
