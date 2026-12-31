@@ -9,18 +9,22 @@ public struct InscriptionDetailView: View {
     let idOrSignum: String
     private let isSplitDetailRoot: Bool
     private let onOpenWord: ((String) -> Void)?
+    private let onOpenInscription: ((String) -> Void)?
     @State private var pushWordRoute: WordRoute?
+    @State private var pushInscriptionRoute: InscriptionRoute?
 
     public init(
         appState: AppState,
         idOrSignum: String,
         isSplitDetailRoot: Bool = false,
-        onOpenWord: ((String) -> Void)? = nil
+        onOpenWord: ((String) -> Void)? = nil,
+        onOpenInscription: ((String) -> Void)? = nil
     ) {
         self.appState = appState
         self.idOrSignum = idOrSignum
         self.isSplitDetailRoot = isSplitDetailRoot
         self.onOpenWord = onOpenWord
+        self.onOpenInscription = onOpenInscription
     }
 
     public var body: some View {
@@ -47,11 +51,22 @@ public struct InscriptionDetailView: View {
                 } else {
                     pushWordRoute = WordRoute(idOrLemma: entryID)
                 }
+            },
+            onOpenInscription: { nextID in
+                KeyboardDismissal.dismiss()
+                if let onOpenInscription {
+                    onOpenInscription(nextID)
+                } else {
+                    pushInscriptionRoute = InscriptionRoute(idOrSignum: nextID)
+                }
             }
         )
         .background(WurdaColor.bgPage.ignoresSafeArea())
         .navigationDestination(item: $pushWordRoute) { route in
             WordDetailView(appState: appState, entryIDOrLemma: route.idOrLemma)
+        }
+        .navigationDestination(item: $pushInscriptionRoute) { route in
+            InscriptionDetailView(appState: appState, idOrSignum: route.idOrSignum)
         }
         .onAppear {
             KeyboardDismissal.dismiss()

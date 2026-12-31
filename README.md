@@ -9,7 +9,10 @@ Each dictionary app configures this package once at launch with its language set
 Every inscription list shows the thumbnail row (`InscriptionListRowView`) and the "With photo" filter.
 
 - Each row shows a square rounded thumbnail on the left (66 pt on iPhone and iPad, 48 pt on the Mac sidebar). While a photo is loading it shows a quiet empty surface tile; when no bundled photo exists (or decoding fails), it shows a quiet default drawing (`stone`, `wood`, `metal`, or `other`) for light and dark mode.
-- The "With photo" filter matches only photos bundled inside the app, never remote links or default drawings, and works with search, collection chips, and the Region menu.
+- The "With photo" filter matches only photos bundled inside the app, never remote links or default drawings, and works with search, collection chips, and the multi-facet Filters panel.
+- When `AppConfig.mapSubdirectory` is set (iOS and macOS only; never linked into watchOS or `WordIndexGenerator`), Inscriptions shows a List / Map switch backed by `WurdaMapUI` and offline `outline.json`, `points.json`, and `facets.json` files bundled in the app.
+- Find pages show a "Where it was found" small map with up to four nearby finds, and Word pages show a small map inside "Carved on" with an "Open the map" button.
+- Map outline: Natural Earth (public domain). Find places: Rundata (ODbL 1.0 / DbCL 1.0); towns and sites: Wikidata (CC0). Filter data: derived from Rundata (ODbL 1.0 / DbCL 1.0) and RuneS (CC BY-SA 4.0).
 - Thumbnails decode off the main thread in `InscriptionThumbnailImageCache`, separate from `InscriptionPhotoImageCache`, which holds full page photos.
 - When updating an app to this version, pass `--inscription-metadata-out <path>` to `WordIndexGenerator` and `--inscription-metadata <path>` to `scripts/prepare-photos.py`. Without `default_thumbs` in `photos.json`, every find without a bundled photo falls back to the `other` drawing.
 

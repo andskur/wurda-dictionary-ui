@@ -321,7 +321,10 @@ public struct MacRunesView: View {
 
     private func onRealObjectCard(_ first: Attestation) -> some View {
         Button {
-            macModel.openInscriptionInCarved(first.inscriptionId)
+            macModel.openInscriptionInCarved(
+                first.inscriptionId,
+                showBackToMap: appState.sharedInscriptionsBrowserState.viewMode == .map
+            )
         } label: {
             SectionCard(title: "On a real object") {
                 VStack(alignment: .leading, spacing: WurdaSpace.s2) {

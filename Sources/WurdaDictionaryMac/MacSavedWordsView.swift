@@ -190,6 +190,7 @@ public struct MacSavedWordsView: View {
                 idOrSignum: id,
                 maxWidth: 920,
                 onOpenWord: { next in macModel.savedHistory.open(.word(next)) },
+                onOpenInscription: { next in macModel.savedHistory.open(.inscription(next)) },
                 onLoadedInscription: { title, runes in
                     macModel.updateLoadedInscription(title: title, runes: runes)
                 }

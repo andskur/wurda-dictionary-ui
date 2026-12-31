@@ -135,7 +135,10 @@ public struct MacNamesView: View {
 
                     if let citation = result.inscriptions.first {
                         Button {
-                            macModel.openInscriptionInCarved(citation.inscriptionId)
+                            macModel.openInscriptionInCarved(
+                                citation.inscriptionId,
+                                showBackToMap: appState.sharedInscriptionsBrowserState.viewMode == .map
+                            )
                         } label: {
                             SectionCard(title: "A name that was carved") {
                                 VStack(alignment: .leading, spacing: WurdaSpace.s1) {
@@ -161,7 +164,10 @@ public struct MacNamesView: View {
                         .wurdaPointerHover()
                     } else if !appState.config.nameBuilderFallbackText.isEmpty {
                         Button {
-                            macModel.openInscriptionInCarved(appState.config.nameBuilderFallbackSignum)
+                            macModel.openInscriptionInCarved(
+                                appState.config.nameBuilderFallbackSignum,
+                                showBackToMap: appState.sharedInscriptionsBrowserState.viewMode == .map
+                            )
                         } label: {
                             SectionCard(title: "A name that was carved") {
                                 VStack(alignment: .leading, spacing: WurdaSpace.s1) {

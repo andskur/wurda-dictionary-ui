@@ -225,7 +225,7 @@ public struct WordPageView: View {
             // Right column: Carved on, Descendants, and Etymology
             VStack(alignment: .leading, spacing: WurdaSpace.s4) {
                 if let attestations = detail.attestations, !attestations.isEmpty {
-                    carvedOnCard(attestations, carvedSummary: detail.carvedOn)
+                    carvedOnCard(detail: detail, attestations: attestations, carvedSummary: detail.carvedOn)
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("word-card-carved-on")
                 }
@@ -296,7 +296,7 @@ public struct WordPageView: View {
 
         // 4. Real carvings ("Carved on")
         if let attestations = detail.attestations, !attestations.isEmpty {
-            carvedOnCard(attestations, carvedSummary: detail.carvedOn)
+            carvedOnCard(detail: detail, attestations: attestations, carvedSummary: detail.carvedOn)
         }
 
         // 5. All forms (plain selectable text, never buttons)
@@ -471,9 +471,23 @@ public struct WordPageView: View {
         }
     }
 
-    private func carvedOnCard(_ attestations: [Attestation], carvedSummary: CarvedOnSummary?) -> some View {
+    private func carvedOnCard(detail: EntryDetail, attestations: [Attestation], carvedSummary: CarvedOnSummary?) -> some View {
         SectionCard(title: "Carved on") {
             VStack(alignment: .leading, spacing: WurdaSpace.s3) {
+                #if !os(watchOS)
+                if appState.config.mapSubdirectory != nil {
+                    let sampleIDs = Array(Set(attestations.map(\.inscriptionId)))
+                    let totalCount = max(carvedSummary?.count ?? 0, sampleIDs.count)
+                    WordCarvedOnMapView(
+                        appState: appState,
+                        entryID: detail.id,
+                        displayLemma: AppFormatting.displayLemma(detail.lemma, label: detail.label),
+                        sampleInscriptionIDs: sampleIDs,
+                        totalInscriptionCount: totalCount
+                    )
+                }
+                #endif
+
                 if let summary = carvedSummary, summary.count > 0 {
                     let heading: String = {
                         var counts: [String] = []

@@ -404,6 +404,9 @@ public struct MacWordsSectionView: View {
                 onOpenWord: { next in
                     macModel.wordsHistory.open(.word(next))
                 },
+                onOpenInscription: { next in
+                    macModel.wordsHistory.open(.inscription(next))
+                },
                 onLoadedInscription: { title, runes in
                     macModel.updateLoadedInscription(title: title, runes: runes)
                 }

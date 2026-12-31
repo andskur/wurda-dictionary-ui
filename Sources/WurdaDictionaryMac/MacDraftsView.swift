@@ -243,7 +243,10 @@ private struct MacDraftEditorView: View {
                             VStack(alignment: .leading, spacing: WurdaSpace.s2) {
                                 ForEach(sharedInscriptions.prefix(3)) { match in
                                     Button {
-                                        macModel.openInscriptionInCarved(match.inscriptionId)
+                                        macModel.openInscriptionInCarved(
+                                            match.inscriptionId,
+                                            showBackToMap: appState.sharedInscriptionsBrowserState.viewMode == .map
+                                        )
                                     } label: {
                                         Text("\(match.signum) shares \(match.matchedWords.count) of these words: \(match.matchedWords.joined(separator: ", ")).")
                                             .font(WurdaTypography.body)

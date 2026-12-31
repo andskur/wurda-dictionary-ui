@@ -31,6 +31,14 @@ public struct MacMainWindowView: View {
         }
         .background(MacWindowAutosaveAccessor(autosaveName: appState.config.macWindowAutosaveName))
         .frame(minWidth: 900, minHeight: 600)
+        .onChange(of: appState.pendingMapJump?.id) { _, newID in
+            guard newID != nil else { return }
+            if macModel.availableItems.contains(.inscriptions) {
+                macModel.selectSection(.inscriptions)
+            } else if macModel.availableItems.contains(.carvedInRunes) {
+                macModel.selectSection(.carvedInRunes)
+            }
+        }
         .alert("Rune Image", isPresented: Binding(
             get: { shareStatusMessage != nil },
             set: { if !$0 { shareStatusMessage = nil } }
