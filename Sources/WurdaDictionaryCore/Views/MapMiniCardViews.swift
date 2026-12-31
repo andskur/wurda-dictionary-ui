@@ -41,7 +41,8 @@ public struct WhereFoundMapCardView: View {
     }
 
     public var body: some View {
-        Group {
+        ZStack(alignment: .topLeading) {
+            Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
             if appState.config.mapSubdirectory != nil && loaded {
                 SectionCard(title: "Where it was found") {
                     if let geometryAndPoints, let selfPoint, let fitBounds {
@@ -296,7 +297,8 @@ public struct WordCarvedOnMapView: View {
     }
 
     public var body: some View {
-        Group {
+        ZStack(alignment: .topLeading) {
+            Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
             if appState.config.mapSubdirectory != nil,
                loaded,
                let geometryAndPoints,
@@ -333,6 +335,7 @@ public struct WordCarvedOnMapView: View {
                             .accessibilityIdentifier("word-open-map-button")
                     }
                 }
+                .padding(.bottom, WurdaSpace.s3)
             }
         }
         .task(id: "\(entryID)#\(appState.packGeneration)") {

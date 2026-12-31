@@ -473,7 +473,7 @@ public struct WordPageView: View {
 
     private func carvedOnCard(detail: EntryDetail, attestations: [Attestation], carvedSummary: CarvedOnSummary?) -> some View {
         SectionCard(title: "Carved on") {
-            VStack(alignment: .leading, spacing: WurdaSpace.s3) {
+            VStack(alignment: .leading, spacing: 0) {
                 #if !os(watchOS)
                 if appState.config.mapSubdirectory != nil {
                     let sampleIDs = Array(Set(attestations.map(\.inscriptionId)))
@@ -488,6 +488,7 @@ public struct WordPageView: View {
                 }
                 #endif
 
+                VStack(alignment: .leading, spacing: WurdaSpace.s3) {
                 if let summary = carvedSummary, summary.count > 0 {
                     let heading: String = {
                         var counts: [String] = []
@@ -586,6 +587,7 @@ public struct WordPageView: View {
                 Text(appState.config.inscriptionsCredit)
                     .font(WurdaTypography.small)
                     .foregroundStyle(WurdaColor.textMuted)
+                }
             }
         }
     }
