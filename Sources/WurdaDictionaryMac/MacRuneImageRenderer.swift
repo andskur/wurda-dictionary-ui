@@ -40,10 +40,11 @@ public enum MacRuneImageRenderer {
     @MainActor
     public static func renderImage(_ payload: MacRuneSharePayload) -> NSImage? {
         WurdaFonts.registerAll()
-        let fontName = payload.runicFontName ?? WurdaFonts.notoSansRunic.postScriptName
+        let runesFont: Font = payload.runicFontName.map { .custom($0, size: 46) }
+            ?? WurdaTypography.runicFont(WurdaFonts.wurdaRunes, size: 46)
         let card = VStack(alignment: .leading, spacing: 14) {
             Text(payload.runes)
-                .font(.custom(fontName, size: 46))
+                .font(runesFont)
                 .foregroundStyle(Color(.sRGB, red: 0.96, green: 0.95, blue: 0.92, opacity: 1.0))
                 .fixedSize(horizontal: false, vertical: true)
             Text(payload.transliteration)

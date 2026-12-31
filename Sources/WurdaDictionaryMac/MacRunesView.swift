@@ -577,10 +577,11 @@ private struct MacLargeRunePanel: View {
     let runicFontName: String?
 
     var body: some View {
-        let resolvedFontName = runicFontName ?? WurdaFonts.notoSansRunic.postScriptName
+        let runesFont: Font = runicFontName.map { .custom($0, size: fontSize) }
+            ?? WurdaTypography.runicFont(WurdaFonts.wurdaRunes, size: fontSize)
         VStack(alignment: .leading, spacing: WurdaSpace.s3) {
             Text(runes)
-                .font(.custom(resolvedFontName, size: fontSize))
+                .font(runesFont)
                 .foregroundStyle(WurdaColor.runePanelFg)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)

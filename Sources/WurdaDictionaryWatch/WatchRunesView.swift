@@ -14,11 +14,15 @@ struct WatchRunesView: View {
             ScrollView {
                 VStack(spacing: WurdaSpace.s2 + 2) {
                     Text(data.runes)
-                        .font(.custom(
-                            data.runicFontName ?? WurdaFonts.notoSansRunic.postScriptName,
-                            size: baseSize,
-                            relativeTo: .largeTitle
-                        ))
+                        .font(
+                            data.runicFontName.map {
+                                Font.custom($0, size: baseSize, relativeTo: .largeTitle)
+                            } ?? WurdaTypography.runicFont(
+                                WurdaFonts.wurdaRunes,
+                                size: baseSize,
+                                relativeTo: .largeTitle
+                            )
+                        )
                         .foregroundStyle(Color.white)
                         .multilineTextAlignment(.center)
                         .lineLimit(4)

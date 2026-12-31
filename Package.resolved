@@ -1,13 +1,13 @@
 {
-  "originHash" : "9cc78c864c803d032ba0a96409692b45fc4518204b0aa13a4cf58280ffe85f87",
+  "originHash" : "a481b9d88b32c1cfdb05afa5f2e1e4fa7de497e9bbbc34c4e41b05eb53ca03e1",
   "pins" : [
     {
       "identity" : "wurda-design",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/andskur/wurda-design.git",
       "state" : {
-        "revision" : "25b34924d394e61ca0084cb4486b9839a139a13d",
-        "version" : "0.1.0"
+        "revision" : "c02542cc3624d7dffa8f4a2dc8394d5869b0e319",
+        "version" : "0.2.0"
       }
     },
     {

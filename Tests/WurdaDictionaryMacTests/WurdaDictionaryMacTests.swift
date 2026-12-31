@@ -1,4 +1,5 @@
 #if os(macOS)
+import CoreText
 import Foundation
 import SwiftUI
 import Testing
@@ -164,6 +165,37 @@ struct WurdaDictionaryMacTests {
     @MainActor
     func defaultWindowSize() {
         #expect(WurdaDictionaryMacRootView.defaultWindowSize == CGSize(width: 1320, height: 840))
+    }
+
+    @Test("MacRuneImageRenderer uses Wurda Runes with Noto fallback by default and preserves custom font names")
+    @MainActor
+    func runeShareImageRendersWithWurdaRunesAndFallback() throws {
+        WurdaFonts.registerAll()
+        let baseCT = WurdaTypography.runicCTFont(WurdaFonts.wurdaRunes, size: 24)
+        #expect((CTFontCopyPostScriptName(baseCT) as String) == WurdaFonts.wurdaRunes.postScriptName)
+        let fallbackCT = CTFontCreateForString(baseCT, "\u{16A5}" as CFString, CFRange(location: 0, length: 1))
+        #expect((CTFontCopyPostScriptName(fallbackCT) as String) == WurdaFonts.notoSansRunic.postScriptName)
+
+        let payload = MacRuneSharePayload(
+            runes: "ᚺᛟᚱᚾᚨ \u{16A5}",
+            transliteration: "horna w",
+            labelKind: "reconstructed",
+            scriptName: "Elder Futhark"
+        )
+        let image = try #require(MacRuneImageRenderer.renderImage(payload))
+        #expect(image.size.width > 0)
+        #expect(image.size.height > 0)
+
+        let customPayload = MacRuneSharePayload(
+            runes: "ᚢᚢᛚᚠ",
+            transliteration: "uulf",
+            labelKind: "reconstructed",
+            scriptName: "Staveless runes",
+            runicFontName: "BabelStoneRunicStaveless"
+        )
+        let customImage = try #require(MacRuneImageRenderer.renderImage(customPayload))
+        #expect(customImage.size.width > 0)
+        #expect(customImage.size.height > 0)
     }
 }
 #endif
