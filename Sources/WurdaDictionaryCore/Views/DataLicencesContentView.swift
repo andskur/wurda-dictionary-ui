@@ -99,6 +99,18 @@ public struct DataLicencesContentView: View {
                             .foregroundStyle(WurdaColor.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                             .wurdaSelectableText()
+                        if config.mapSubdirectory != nil {
+                            Text(config.mapOutlineCredit)
+                                .font(WurdaTypography.small)
+                                .foregroundStyle(WurdaColor.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .wurdaSelectableText()
+                            Text(config.mapPlacesCredit)
+                                .font(WurdaTypography.small)
+                                .foregroundStyle(WurdaColor.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .wurdaSelectableText()
+                        }
                         HStack(spacing: WurdaSpace.s4) {
                             Link("Read \(config.inscriptionsLicenseName)", destination: config.inscriptionsLicenseURL)
                                 .font(WurdaTypography.small.weight(.semibold))

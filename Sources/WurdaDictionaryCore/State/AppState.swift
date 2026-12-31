@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 import Wurda
+#if os(iOS) || os(macOS)
+import WurdaMapUI
+#endif
 
 /// Root observable app state coordinating optional platform startup hooks and background pack loading.
 @MainActor
@@ -23,6 +26,13 @@ public final class AppState {
     public private(set) var inscriptionIDsWithBundledPhoto: Set<String> = []
     public private(set) var inscriptionThumbnailURLs: [String: URL] = [:]
     public private(set) var inscriptionDefaultThumbnailKinds: [String: DefaultThumbnailKind] = [:]
+    #if os(iOS) || os(macOS)
+    public private(set) var mapFacets: InscriptionsFacetsFile?
+    public private(set) var mapGeometryAndPoints: MapDataStore.GeometryAndPoints?
+    public private(set) var cachedInscriptionsList: [InscriptionSummary] = []
+    public var pendingMapJump: InscriptionsMapJumpRequest?
+    public var sharedInscriptionsBrowserState: InscriptionsBrowserState?
+    #endif
     public var catalog: Catalog? {
         if case .ready(let metadata) = phase {
             return metadata.catalog
@@ -38,6 +48,12 @@ public final class AppState {
     private var didRunStartup = false
     private var photoLoadTask: Task<InscriptionPhotoStore, Never>?
     private var photoStore: InscriptionPhotoStore?
+    #if os(iOS) || os(macOS)
+    private var mapFacetsLoadTask: Task<InscriptionsFacetsFile?, Never>?
+    private var mapGeometryLoadTask: Task<MapDataStore.GeometryAndPoints?, Never>?
+    private var inscriptionsListLoadTask: Task<[InscriptionSummary], Never>?
+    private var cachedInscriptionsPackGeneration: Int = -1
+    #endif
     private let onBeforeFirstLoad: (@MainActor () -> Void)?
     private let savedDataURL: URL?
     private let syncStateURL: URL?
@@ -262,6 +278,97 @@ public final class AppState {
         return await store.content(for: inscriptionID)
     }
 
+    #if os(iOS) || os(macOS)
+    public func ensureMapFacetsLoaded() async -> InscriptionsFacetsFile? {
+        guard let subdir = config.mapSubdirectory else { return nil }
+        if let mapFacets { return mapFacets }
+        if let task = mapFacetsLoadTask {
+            let loaded = await task.value
+            mapFacets = loaded
+            return loaded
+        }
+        let activeBundle = bundle
+        let task = Task.detached(priority: .utility) {
+            MapDataStore.loadFacets(from: activeBundle, subdirectory: subdir)
+        }
+        mapFacetsLoadTask = task
+        let loaded = await task.value
+        mapFacets = loaded
+        return loaded
+    }
+
+    public func ensureMapGeometryAndPointsLoaded() async -> MapDataStore.GeometryAndPoints? {
+        guard let subdir = config.mapSubdirectory else { return nil }
+        if let mapGeometryAndPoints { return mapGeometryAndPoints }
+        if let task = mapGeometryLoadTask {
+            let loaded = await task.value
+            mapGeometryAndPoints = loaded
+            return loaded
+        }
+        let activeBundle = bundle
+        let task = Task.detached(priority: .userInitiated) {
+            MapDataStore.loadGeometryAndPoints(from: activeBundle, subdirectory: subdir)
+        }
+        mapGeometryLoadTask = task
+        let loaded = await task.value
+        mapGeometryAndPoints = loaded
+        return loaded
+    }
+
+    public func ensureAllInscriptionsLoaded() async -> [InscriptionSummary] {
+        let currentGen = packGeneration
+        if cachedInscriptionsPackGeneration == currentGen && !cachedInscriptionsList.isEmpty {
+            return cachedInscriptionsList
+        }
+        if cachedInscriptionsPackGeneration == currentGen, let task = inscriptionsListLoadTask {
+            let loaded = await task.value
+            if cachedInscriptionsPackGeneration == packGeneration {
+                cachedInscriptionsList = loaded
+            }
+            return loaded
+        }
+        guard let engine else { return [] }
+        cachedInscriptionsPackGeneration = currentGen
+        let task = Task<[InscriptionSummary], Never> {
+            (try? await engine.inscriptions().inscriptions) ?? []
+        }
+        inscriptionsListLoadTask = task
+        let loaded = await task.value
+        if packGeneration == currentGen {
+            cachedInscriptionsList = loaded
+        }
+        return loaded
+    }
+
+    public func requestOpenMapForWord(entryID: String, displayLemma: String, inscriptionIDs: Set<String>) {
+        pendingMapJump = InscriptionsMapJumpRequest(
+            wordFilter: InscriptionsWordFilter(
+                entryID: entryID,
+                displayLemma: displayLemma,
+                inscriptionIDs: inscriptionIDs
+            )
+        )
+    }
+
+    public func requestOpenMapForInscription(_ inscriptionID: String) {
+        pendingMapJump = InscriptionsMapJumpRequest(focusInscriptionID: inscriptionID)
+    }
+
+    public func consumePendingMapJump() -> InscriptionsMapJumpRequest? {
+        defer { pendingMapJump = nil }
+        return pendingMapJump
+    }
+
+    public func inscriptionsBrowserState() -> InscriptionsBrowserState {
+        if let existing = sharedInscriptionsBrowserState {
+            return existing
+        }
+        let created = InscriptionsBrowserState(config: config)
+        sharedInscriptionsBrowserState = created
+        return created
+    }
+    #endif
+
     @discardableResult
     private func startPhotoLoadIfNeeded() -> Task<InscriptionPhotoStore, Never> {
         if let existing = photoLoadTask {
@@ -312,6 +419,15 @@ public final class AppState {
                 uniquingKeysWith: { first, _ in first }
             )
             packGeneration += 1
+            #if os(iOS) || os(macOS)
+            mapFacets = nil
+            mapFacetsLoadTask = nil
+            mapGeometryAndPoints = nil
+            mapGeometryLoadTask = nil
+            cachedInscriptionsList = []
+            inscriptionsListLoadTask = nil
+            cachedInscriptionsPackGeneration = -1
+            #endif
             phase = .ready(bundle.metadata)
         case .failure(let error):
             engine = nil

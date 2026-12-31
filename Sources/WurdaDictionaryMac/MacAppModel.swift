@@ -191,6 +191,7 @@ public final class MacAppModel {
     public var carvedAllInscriptions: [InscriptionSummary] = []
     public var carvedAvailableCountries: [String] = []
     public var carvedLoadedPackGeneration: Int = -1
+    public var carvedShowingDetailOverMap = false
     @ObservationIgnored private var liveScrollOffsets: [String: CGFloat] = [:]
     public var pendingFocusSearch = false
     public var focusSearchNonce = 0
@@ -251,7 +252,7 @@ public final class MacAppModel {
         switch selectedSection {
         case .words: return wordsHistory.canGoBack
         case .wordOfTheDay: return wotdHistory.canGoBack
-        case .carvedInRunes, .inscriptions: return carvedHistory.canGoBack
+        case .carvedInRunes, .inscriptions: return carvedHistory.canGoBack || carvedShowingDetailOverMap
         case .savedWords: return savedHistory.canGoBack
         case .runes, .names, .verse, .compare, .drafts: return false
         }
@@ -326,7 +327,12 @@ public final class MacAppModel {
         switch selectedSection {
         case .words: wordsHistory.goBack()
         case .wordOfTheDay: wotdHistory.goBack()
-        case .carvedInRunes, .inscriptions: carvedHistory.goBack()
+        case .carvedInRunes, .inscriptions:
+            if carvedHistory.canGoBack {
+                carvedHistory.goBack()
+            } else if carvedShowingDetailOverMap {
+                carvedShowingDetailOverMap = false
+            }
         case .savedWords: savedHistory.goBack()
         case .runes, .names, .verse, .compare, .drafts: break
         }
@@ -365,6 +371,7 @@ public final class MacAppModel {
 
     public func openInscriptionInCarved(_ id: String) {
         carvedHistory.open(.inscription(id))
+        carvedShowingDetailOverMap = true
         if availableItems.contains(.carvedInRunes) {
             selectedSection = .carvedInRunes
         } else if availableItems.contains(.inscriptions) {
@@ -373,6 +380,10 @@ public final class MacAppModel {
             wordsHistory.open(.inscription(id))
             selectedSection = .words
         }
+    }
+
+    public func backToCarvedMap() {
+        carvedShowingDetailOverMap = false
     }
 
     public func requestExportSavedData() {

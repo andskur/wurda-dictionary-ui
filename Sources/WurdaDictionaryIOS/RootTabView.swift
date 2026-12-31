@@ -31,6 +31,14 @@ public struct RootTabView: View {
         .onChange(of: selectedTab) { _, _ in
             KeyboardDismissal.dismiss()
         }
+        .onChange(of: appState.pendingMapJump?.id) { _, newID in
+            guard newID != nil else { return }
+            if appState.config.iosTabs.contains(.inscriptions) {
+                selectedTab = .inscriptions
+            } else if appState.config.iosTabs.contains(.more) {
+                selectedTab = .more
+            }
+        }
     }
 
     @ViewBuilder

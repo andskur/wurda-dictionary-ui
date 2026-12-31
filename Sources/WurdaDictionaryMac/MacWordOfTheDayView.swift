@@ -36,6 +36,7 @@ public struct MacWordOfTheDayView: View {
                     idOrSignum: id,
                     maxWidth: 920,
                     onOpenWord: { next in macModel.wotdHistory.open(.word(next)) },
+                    onOpenInscription: { next in macModel.wotdHistory.open(.inscription(next)) },
                     onLoadedInscription: { title, runes in
                         macModel.updateLoadedInscription(title: title, runes: runes)
                     }

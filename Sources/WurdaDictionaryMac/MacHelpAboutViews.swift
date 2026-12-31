@@ -81,6 +81,18 @@ public struct MacAboutWindowView: View {
                         .foregroundStyle(WurdaColor.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .wurdaSelectableText()
+                    if config.mapSubdirectory != nil {
+                        Text(config.mapOutlineCredit)
+                            .font(WurdaTypography.small)
+                            .foregroundStyle(WurdaColor.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .wurdaSelectableText()
+                        Text(config.mapPlacesCredit)
+                            .font(WurdaTypography.small)
+                            .foregroundStyle(WurdaColor.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .wurdaSelectableText()
+                    }
                     ForEach(config.additionalDictionaryCredits) { credit in
                         Text("\(credit.title): \(credit.body)")
                             .font(WurdaTypography.small)

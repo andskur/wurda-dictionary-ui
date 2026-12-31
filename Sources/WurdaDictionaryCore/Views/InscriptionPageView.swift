@@ -18,6 +18,7 @@ public struct InscriptionPageView: View {
     let idOrSignum: String
     let maxWidth: CGFloat
     let onOpenWord: (String) -> Void
+    let onOpenInscription: ((String) -> Void)?
     let onLoadedInscription: ((String, String?) -> Void)?
 
     @State private var inscription: InscriptionResult?
@@ -33,12 +34,14 @@ public struct InscriptionPageView: View {
         idOrSignum: String,
         maxWidth: CGFloat = 700,
         onOpenWord: @escaping (String) -> Void,
+        onOpenInscription: ((String) -> Void)? = nil,
         onLoadedInscription: ((String, String?) -> Void)? = nil
     ) {
         self.appState = appState
         self.idOrSignum = idOrSignum
         self.maxWidth = maxWidth
         self.onOpenWord = onOpenWord
+        self.onOpenInscription = onOpenInscription
         self.onLoadedInscription = onLoadedInscription
     }
 
@@ -272,6 +275,16 @@ public struct InscriptionPageView: View {
                     .wurdaSelectableText()
             }
         }
+
+        #if !os(watchOS)
+        if appState.config.mapSubdirectory != nil {
+            WhereFoundMapCardView(
+                appState: appState,
+                inscription: ins,
+                onOpenInscription: onOpenInscription
+            )
+        }
+        #endif
 
         let linkedTokens = ins.tokens.filter { !$0.links.isEmpty }
         if !linkedTokens.isEmpty {

@@ -5,6 +5,7 @@ import Wurda
 import WurdaDesign
 import WurdaDesignUI
 import WurdaDictionaryCore
+import WurdaMapUI
 
 public struct MoreTabView: View {
     @Bindable var appState: AppState
@@ -39,12 +40,23 @@ public struct MoreTabView: View {
 
     @State private var padShowingInscriptions = false
     @State private var padSelection: PadDetailSelection?
+    @State private var padShowingDetailOverMap = false
+    @State private var lastUseSplit = false
     @State private var detailPath: [DetailPushRoute] = []
     @State private var compactPath: [MoreCompactRoute] = []
+    @State private var mapGeometryAndPoints: MapDataStore.GeometryAndPoints?
 
     public init(appState: AppState, metadata: LoadedPackMetadata) {
         self.appState = appState
         self.metadata = metadata
+    }
+
+    private var browser: InscriptionsBrowserState {
+        appState.inscriptionsBrowserState()
+    }
+
+    private var hasMapSupport: Bool {
+        appState.config.mapSubdirectory != nil
     }
 
     private var isRegularPad: Bool {
@@ -81,23 +93,39 @@ public struct MoreTabView: View {
     }
 
     public var body: some View {
-        Group {
-            if isRegularPad {
-                regularSplitBody
-            } else {
-                compactStackBody
+        GeometryReader { proxy in
+            let isWideLandscapePad = isRegularPad
+                && proxy.size.width > proxy.size.height
+                && proxy.size.width >= 820
+            let useSplit = isRegularPad && (!padShowingInscriptions || isWideLandscapePad || !hasMapSupport)
+
+            Group {
+                if useSplit {
+                    regularSplitBody
+                } else {
+                    compactStackBody
+                }
+            }
+            .onAppear {
+                lastUseSplit = useSplit
+            }
+            .onChange(of: useSplit) { wasSplit, nowSplit in
+                lastUseSplit = nowSplit
+                guard wasSplit != nowSplit else { return }
+                if nowSplit {
+                    transitionMoreToRegular()
+                } else {
+                    transitionMoreToCompact()
+                }
             }
         }
         .task {
             await loadFeaturedIfNeeded()
+            await consumePendingJumpIfNeeded()
         }
-        .onChange(of: isRegularPad) { wasRegular, nowRegular in
-            guard wasRegular != nowRegular else { return }
-            if nowRegular {
-                transitionMoreToRegular()
-            } else {
-                transitionMoreToCompact()
-            }
+        .onChange(of: appState.pendingMapJump?.id) { _, newID in
+            guard newID != nil else { return }
+            Task { await consumePendingJumpIfNeeded() }
         }
     }
 
@@ -207,9 +235,13 @@ public struct MoreTabView: View {
 
                             Spacer()
 
-                            Text("Inscriptions")
-                                .font(WurdaTypography.bodySemibold)
-                                .foregroundStyle(WurdaColor.textPrimary)
+                            if hasMapSupport {
+                                InscriptionsViewModeSwitch(mode: Bindable(browser).viewMode)
+                            } else {
+                                Text("Inscriptions")
+                                    .font(WurdaTypography.bodySemibold)
+                                    .foregroundStyle(WurdaColor.textPrimary)
+                            }
 
                             Spacer()
                         }
@@ -227,9 +259,13 @@ public struct MoreTabView: View {
                                 return nil
                             }(),
                             isSidebarEmbedded: true,
+                            isWideMapMode: hasMapSupport && browser.viewMode == .map,
                             onSelectInscription: { id in
                                 padSelection = .inscription(id)
                                 detailPath = []
+                                if hasMapSupport && browser.viewMode == .map {
+                                    padShowingDetailOverMap = true
+                                }
                             },
                             onDefaultInscription: { firstID in
                                 if case .inscription = padSelection {
@@ -264,8 +300,75 @@ public struct MoreTabView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationSplitViewColumnWidth(min: 320, ideal: 350, max: 390)
         } detail: {
+            if padShowingInscriptions && hasMapSupport && browser.viewMode == .map && !padShowingDetailOverMap {
+                Group {
+                    if let gp = mapGeometryAndPoints {
+                        WurdaInteractiveMapView(
+                            geometry: gp.geometry,
+                            spots: browser.spots,
+                            inscriptionsById: browser.inputsByID,
+                            fitBounds: browser.fitBounds,
+                            fitTrigger: browser.fitTrigger,
+                            camera: Bindable(browser).camera,
+                            selectedSpotKey: browser.selectedSpotKey,
+                            highlightedSpotKey: browser.highlightedSpotKey,
+                            focusSpotKey: nil,
+                            focusBottomOffset: 0,
+                            findsInViewCount: browser.inViewInscriptions.count,
+                            onCameraChange: { cam, size in
+                                browser.camera = cam
+                                browser.viewportSize = size
+                            },
+                            onSelectSpot: { spot in
+                                browser.selectSpot(spot)
+                            }
+                        )
+                        .ignoresSafeArea(edges: .bottom)
+                    } else {
+                        ProgressView("Loading map...")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(WurdaColor.bgPage)
+                    }
+                }
+                .task {
+                    if mapGeometryAndPoints == nil {
+                        let gp = await appState.ensureMapGeometryAndPointsLoaded()
+                        mapGeometryAndPoints = gp
+                        if let gp {
+                            browser.updatePoints(gp.points)
+                        }
+                    }
+                }
+            } else {
             NavigationStack(path: $detailPath) {
-                padDetailView
+                VStack(spacing: 0) {
+                    if padShowingInscriptions && hasMapSupport && browser.viewMode == .map && padShowingDetailOverMap {
+                        HStack {
+                            Button {
+                                padShowingDetailOverMap = false
+                                detailPath = []
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "chevron.left")
+                                    Text(WurdaMapCopy.backToMap)
+                                }
+                                .font(WurdaTypography.bodySemibold)
+                                .foregroundStyle(accent.accent)
+                                .frame(minHeight: WurdaLayout.minTouchTarget, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("map-back-to-map")
+                            .wurdaPointerHover()
+                            Spacer()
+                        }
+                        .padding(.horizontal, WurdaSpace.s4)
+                        .background(WurdaColor.bgPage)
+                        .overlay(alignment: .bottom) {
+                            Divider().overlay(WurdaColor.border)
+                        }
+                    }
+                    padDetailView
+                }
                     .navigationDestination(for: DetailPushRoute.self) { route in
                         switch route {
                         case .word(let id):
@@ -280,7 +383,8 @@ public struct MoreTabView: View {
                             InscriptionDetailView(
                                 appState: appState,
                                 idOrSignum: id,
-                                onOpenWord: { next in detailPath.append(.word(next)) }
+                                onOpenWord: { next in detailPath.append(.word(next)) },
+                                onOpenInscription: { next in detailPath.append(.inscription(next)) }
                             )
                         case .descendants(let desc):
                             DescendantsDetailView(
@@ -305,7 +409,8 @@ public struct MoreTabView: View {
                         InscriptionDetailView(
                             appState: appState,
                             idOrSignum: route.idOrSignum,
-                            onOpenWord: { next in detailPath.append(.word(next)) }
+                            onOpenWord: { next in detailPath.append(.word(next)) },
+                            onOpenInscription: { next in detailPath.append(.inscription(next)) }
                         )
                     }
                     .navigationDestination(for: DescendantsRoute.self) { route in
@@ -319,6 +424,7 @@ public struct MoreTabView: View {
                     }
             }
             .background(WurdaColor.bgPage.ignoresSafeArea())
+            }
         }
         .navigationSplitViewStyle(.balanced)
         .background(WurdaColor.bgPage.ignoresSafeArea())
@@ -342,7 +448,8 @@ public struct MoreTabView: View {
                 appState: appState,
                 idOrSignum: id,
                 isSplitDetailRoot: true,
-                onOpenWord: { next in detailPath.append(.word(next)) }
+                onOpenWord: { next in detailPath.append(.word(next)) },
+                onOpenInscription: { next in detailPath.append(.inscription(next)) }
             )
         case .verse:
             VerseContentView(appState: appState, showsHeaderTitle: true)
@@ -391,6 +498,7 @@ public struct MoreTabView: View {
                     InscriptionsListView(
                         appState: appState,
                         metadata: metadata,
+                        showsOwnHeaderAndSwitch: true,
                         onSelectInscription: { id in
                             compactPath.append(.inscription(id))
                         }
@@ -421,6 +529,7 @@ public struct MoreTabView: View {
                     InscriptionsListView(
                         appState: appState,
                         metadata: metadata,
+                        showsOwnHeaderAndSwitch: true,
                         onSelectInscription: { id in
                             compactPath.append(.inscription(id))
                         }
@@ -451,12 +560,38 @@ public struct MoreTabView: View {
         }
     }
 
+    private func consumePendingJumpIfNeeded() async {
+        guard showInscriptionsLink, let request = appState.consumePendingMapJump() else { return }
+        let all = await appState.ensureAllInscriptionsLoaded()
+        async let facetsTask = appState.ensureMapFacetsLoaded()
+        async let gpTask = appState.ensureMapGeometryAndPointsLoaded()
+        let (facets, gp) = await (facetsTask, gpTask)
+        mapGeometryAndPoints = gp
+        browser.configure(
+            inscriptions: all,
+            packGeneration: appState.packGeneration,
+            facets: facets,
+            photoIDs: appState.inscriptionIDsWithBundledPhoto,
+            points: gp?.points,
+            chips: appState.config.inscriptionFilterChips
+        )
+        browser.applyJumpRequest(request, config: appState.config)
+        if lastUseSplit {
+            padShowingInscriptions = true
+            padShowingDetailOverMap = false
+            detailPath = []
+        } else {
+            compactPath = [.inscriptions]
+        }
+    }
+
     private func menuCard(isRegularSplit: Bool) -> some View {
         VStack(spacing: 0) {
             if showInscriptionsLink {
                 if isRegularSplit {
                     Button {
                         padShowingInscriptions = true
+                        padShowingDetailOverMap = false
                         detailPath = []
                     } label: {
                         menuRow(

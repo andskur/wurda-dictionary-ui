@@ -320,6 +320,7 @@ public struct AppConfig: Sendable, Equatable {
     // Packs and index
     public let packsSubdirectory: String
     public let photosSubdirectory: String?
+    public let mapSubdirectory: String?
     public let lexiconPackPrefixes: [String]
     public let inscriptionsPackPrefixes: [String]
     public let wordIndexResourceName: String
@@ -359,6 +360,8 @@ public struct AppConfig: Sendable, Equatable {
 
     // Credits and licences
     public let inscriptionsCredit: String
+    public let mapOutlineCredit: String
+    public let mapPlacesCredit: String
     public let licencesSubtitle: String
     public let wiktionaryCreditShort: String
     public let wiktionaryCreditFull: String
@@ -423,6 +426,7 @@ public struct AppConfig: Sendable, Equatable {
         customRunicFontByScriptId: [String: String] = [:],
         packsSubdirectory: String = "Packs",
         photosSubdirectory: String? = nil,
+        mapSubdirectory: String? = nil,
         lexiconPackPrefixes: [String],
         inscriptionsPackPrefixes: [String],
         wordIndexResourceName: String = "word-index",
@@ -452,6 +456,8 @@ public struct AppConfig: Sendable, Equatable {
         syncStateFileName: String = "wurda-saved-sync-v1.json",
         settingsKeyPrefix: String = "",
         inscriptionsCredit: String = "Based on the Scandinavian Runic-text Database, Uppsala University (ODbL)",
+        mapOutlineCredit: String = "Map outline: Natural Earth (public domain)",
+        mapPlacesCredit: String = "Places: Rundata, and Wikidata (CC0) for towns and sites",
         licencesSubtitle: String,
         wiktionaryCreditShort: String = "Dictionary data: Wiktionary via kaikki.org (CC BY-SA 4.0).",
         wiktionaryCreditFull: String = "Dictionary data: English Wiktionary contributors via kaikki.org (wiktextract; Tatu Ylonen, LREC 2022) and Wurda contributors, licensed under CC BY-SA 4.0.",
@@ -509,6 +515,7 @@ public struct AppConfig: Sendable, Equatable {
         self.customRunicFontByScriptId = customRunicFontByScriptId
         self.packsSubdirectory = packsSubdirectory
         self.photosSubdirectory = photosSubdirectory
+        self.mapSubdirectory = mapSubdirectory
         self.lexiconPackPrefixes = lexiconPackPrefixes
         self.inscriptionsPackPrefixes = inscriptionsPackPrefixes
         self.wordIndexResourceName = wordIndexResourceName
@@ -534,6 +541,8 @@ public struct AppConfig: Sendable, Equatable {
         self.syncStateFileName = syncStateFileName
         self.settingsKeyPrefix = settingsKeyPrefix
         self.inscriptionsCredit = inscriptionsCredit
+        self.mapOutlineCredit = mapOutlineCredit
+        self.mapPlacesCredit = mapPlacesCredit
         self.licencesSubtitle = licencesSubtitle
         self.wiktionaryCreditShort = wiktionaryCreditShort
         self.wiktionaryCreditFull = wiktionaryCreditFull

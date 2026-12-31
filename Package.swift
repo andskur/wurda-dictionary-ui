@@ -17,7 +17,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/andskur/wurda-swift.git", exact: "0.15.0"),
-        .package(url: "https://github.com/andskur/wurda-design.git", exact: "0.2.0"),
+        .package(url: "https://github.com/andskur/wurda-design.git", exact: "0.3.0"),
     ],
     targets: [
         .target(
@@ -26,6 +26,7 @@ let package = Package(
                 .product(name: "Wurda", package: "wurda-swift"),
                 .product(name: "WurdaDesign", package: "wurda-design"),
                 .product(name: "WurdaDesignUI", package: "wurda-design"),
+                .product(name: "WurdaMapUI", package: "wurda-design", condition: .when(platforms: [.iOS, .macOS])),
             ],
             path: "Sources/WurdaDictionaryCore"
         ),
@@ -36,6 +37,7 @@ let package = Package(
                 .product(name: "Wurda", package: "wurda-swift"),
                 .product(name: "WurdaDesign", package: "wurda-design"),
                 .product(name: "WurdaDesignUI", package: "wurda-design"),
+                .product(name: "WurdaMapUI", package: "wurda-design", condition: .when(platforms: [.iOS])),
             ],
             path: "Sources/WurdaDictionaryIOS",
             resources: [
@@ -49,6 +51,7 @@ let package = Package(
                 .product(name: "Wurda", package: "wurda-swift"),
                 .product(name: "WurdaDesign", package: "wurda-design"),
                 .product(name: "WurdaDesignUI", package: "wurda-design"),
+                .product(name: "WurdaMapUI", package: "wurda-design", condition: .when(platforms: [.macOS])),
             ],
             path: "Sources/WurdaDictionaryMac",
             resources: [
@@ -79,6 +82,7 @@ let package = Package(
                 .product(name: "Wurda", package: "wurda-swift"),
                 .product(name: "WurdaDesign", package: "wurda-design"),
                 .product(name: "WurdaDesignUI", package: "wurda-design"),
+                .product(name: "WurdaMapUI", package: "wurda-design", condition: .when(platforms: [.iOS, .macOS])),
             ],
             path: "Tests/WurdaDictionaryCoreTests"
         ),
@@ -88,6 +92,7 @@ let package = Package(
                 "WurdaDictionaryCore",
                 "WurdaDictionaryMac",
                 .product(name: "WurdaDesign", package: "wurda-design"),
+                .product(name: "WurdaMapUI", package: "wurda-design", condition: .when(platforms: [.macOS])),
             ],
             path: "Tests/WurdaDictionaryMacTests"
         ),
