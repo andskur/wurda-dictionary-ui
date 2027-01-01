@@ -126,7 +126,7 @@ public struct RunesWriteView: View {
             }
 
             if let errorMessage {
-                Text(errorMessage)
+                RuneAwareText.bodyText(errorMessage)
                     .font(WurdaTypography.body)
                     .foregroundStyle(accent.accent)
             } else if let result {
@@ -232,7 +232,7 @@ public struct RunesWriteView: View {
             VStack(alignment: .leading, spacing: WurdaSpace.s2) {
                 let notes = AppFormatting.formatRuneNotes(from: result)
                 ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
-                    Text(note)
+                    RuneAwareText.bodyText(note)
                         .font(WurdaTypography.body)
                         .foregroundStyle(WurdaColor.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -240,7 +240,7 @@ public struct RunesWriteView: View {
 
                 if !result.warnings.isEmpty {
                     ForEach(Array(result.warnings.enumerated()), id: \.offset) { _, warning in
-                        Text(warning.message)
+                        RuneAwareText.smallText(warning.message)
                             .font(WurdaTypography.small)
                             .foregroundStyle(accent.accent)
                             .fixedSize(horizontal: false, vertical: true)

@@ -87,7 +87,7 @@ public struct NameBuilderView: View {
             .frame(minHeight: WurdaLayout.minTouchTarget)
 
             if let errorMessage {
-                Text(errorMessage)
+                RuneAwareText.bodyText(errorMessage)
                     .font(WurdaTypography.body)
                     .foregroundStyle(accent.accent)
             } else if let result = nameResult {
@@ -109,7 +109,7 @@ public struct NameBuilderView: View {
                             .fixedSize(horizontal: false, vertical: true)
 
                         ForEach(Array(result.warnings.enumerated()), id: \.offset) { _, warning in
-                            Text(warning.message)
+                            RuneAwareText.smallText(warning.message)
                                 .font(WurdaTypography.small)
                                 .foregroundStyle(WurdaColor.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)

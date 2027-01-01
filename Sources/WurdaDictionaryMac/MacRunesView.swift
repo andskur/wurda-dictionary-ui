@@ -293,7 +293,7 @@ public struct MacRunesView: View {
             VStack(alignment: .leading, spacing: WurdaSpace.s2) {
                 let notes = AppFormatting.formatRuneNotes(from: result)
                 ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
-                    Text(note)
+                    RuneAwareText.bodyText(note)
                         .font(WurdaTypography.body)
                         .foregroundStyle(WurdaColor.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -302,7 +302,7 @@ public struct MacRunesView: View {
 
                 if !result.warnings.isEmpty {
                     ForEach(Array(result.warnings.enumerated()), id: \.offset) { _, warning in
-                        Text(warning.message)
+                        RuneAwareText.smallText(warning.message)
                             .font(WurdaTypography.small)
                             .foregroundStyle(accent.accent)
                             .fixedSize(horizontal: false, vertical: true)

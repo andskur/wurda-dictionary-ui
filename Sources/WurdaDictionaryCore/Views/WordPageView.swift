@@ -459,7 +459,7 @@ public struct WordPageView: View {
                     let notes = AppFormatting.formatRuneNotes(from: runes)
                     VStack(alignment: .leading, spacing: WurdaSpace.s2) {
                         ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
-                            Text(note)
+                            RuneAwareText.smallText(note)
                                 .font(WurdaTypography.small)
                                 .foregroundStyle(WurdaColor.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
