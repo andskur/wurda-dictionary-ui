@@ -183,6 +183,7 @@ public final class InscriptionsBrowserState {
 
     public var camera: MapCamera?
     public var viewportSize: CGSize = .zero
+    public var viewportBottomInset: CGFloat = 0
     public var selectedSpotKey: String?
     public var highlightedSpotKey: String?
     public var focusSpotKey: String?
@@ -284,7 +285,8 @@ public final class InscriptionsBrowserState {
         let bounds = MapProjection.visibleMapBounds(
             camera: camera,
             width: Double(viewportSize.width),
-            height: Double(viewportSize.height)
+            height: Double(viewportSize.height),
+            bottomInset: Double(viewportBottomInset)
         )
         return filteredInscriptions.filter { ins in
             guard let pt = pointsByID[ins.id] else { return false }
