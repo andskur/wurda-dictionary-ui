@@ -982,5 +982,58 @@ struct InscriptionPhotosUITests {
             ) == .springBack
         )
     }
+
+    @Test("decodeThumbnail returns an eagerly materialized 8-bit in-memory bitmap")
+    func decodeThumbnailMaterializesBitmap() throws {
+        let folder = try makeTempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let width = 64
+        let height = 48
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            Issue.record("Failed to allocate synthetic bitmap context")
+            return
+        }
+        context.setFillColor(CGColor(red: 0.2, green: 0.4, blue: 0.7, alpha: 1.0))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        guard let synthetic = context.makeImage() else {
+            Issue.record("Failed to render synthetic CGImage")
+            return
+        }
+
+        let fileURL = folder.appendingPathComponent("synthetic.png")
+        guard let destination = CGImageDestinationCreateWithURL(
+            fileURL as CFURL,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        ) else {
+            Issue.record("Failed to create CGImageDestination")
+            return
+        }
+        CGImageDestinationAddImage(destination, synthetic, nil)
+        #expect(CGImageDestinationFinalize(destination))
+
+        guard let decoded = InscriptionPhotoImageCache.decodeThumbnail(at: fileURL, maxPixelSize: 64) else {
+            Issue.record("decodeThumbnail returned nil for synthetic PNG")
+            return
+        }
+
+        #expect(decoded.width > 0 && decoded.width <= 64)
+        #expect(decoded.height > 0 && decoded.height <= 64)
+        #expect(decoded.bitsPerComponent == 8)
+        let data = decoded.dataProvider?.data as Data?
+        #expect((data?.count ?? 0) >= decoded.bytesPerRow * decoded.height)
+    }
     #endif
 }
