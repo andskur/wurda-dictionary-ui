@@ -146,7 +146,7 @@ public struct RunesReadView: View {
             }
 
             if let errorMessage {
-                Text(errorMessage)
+                RuneAwareText.bodyText(errorMessage)
                     .font(WurdaTypography.body)
                     .foregroundStyle(accent.accent)
             } else if let readResult, !trimmedRunes.isEmpty {

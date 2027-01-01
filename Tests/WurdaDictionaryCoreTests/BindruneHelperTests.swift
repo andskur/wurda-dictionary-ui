@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import Wurda
 @testable import WurdaDictionaryCore
@@ -10,6 +11,35 @@ struct BindruneHelperTests {
         BindruneCombination(runes: "ᛅᚢᚴ", letters: "auk", finds: 1, drawn: true),
         BindruneCombination(runes: "ᛖᚱ", letters: "er", finds: 1, drawn: false),
     ]
+
+    @Test("splits a sentence so that quoted runes can use the rune font")
+    func scriptRuns() {
+        #expect(BindruneHelper.scriptRuns("").isEmpty)
+        #expect(BindruneHelper.scriptRuns("plain") == [.init(text: "plain", isRunic: false)])
+        #expect(BindruneHelper.scriptRuns("ᛆ + ᚱ, a and r") == [
+            .init(text: "ᛆ", isRunic: true),
+            .init(text: " + ", isRunic: false),
+            .init(text: "ᚱ", isRunic: true),
+            .init(text: ", a and r", isRunic: false),
+        ])
+        #expect(BindruneHelper.scriptRuns("ᚺ\u{200D}ᛚ is") == [
+            .init(text: "ᚺ\u{200D}ᛚ", isRunic: true),
+            .init(text: " is", isRunic: false),
+        ])
+    }
+
+    @Test("rune-aware text sets the rune font on runes only and keeps other attributes")
+    @MainActor
+    func runeAwareTextStyling() {
+        var source = AttributedString("see ᛆ")
+        source.foregroundColor = .red
+        let styled = RuneAwareText.styled(source, runicFont: .title)
+        #expect(String(styled.characters) == "see ᛆ")
+        let runs = styled.runs.map { (String(styled[$0.range].characters), $0.font, $0.foregroundColor) }
+        #expect(runs.count == 2)
+        #expect(runs.first?.0 == "see " && runs.first?.1 == nil && runs.first?.2 == .red)
+        #expect(runs.last?.0 == "ᛆ" && runs.last?.1 == .title && runs.last?.2 == .red)
+    }
 
     @Test("splits plain text and contiguous bindrune sequences without cutting bindrunes")
     func splitRuns() {
