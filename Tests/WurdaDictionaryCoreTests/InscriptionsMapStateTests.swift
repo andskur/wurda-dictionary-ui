@@ -381,5 +381,48 @@ struct InscriptionsMapStateTests {
         state.markMapUnavailable()
         #expect(state.pendingFocusInscriptionID == nil)
     }
+
+    @Test("inViewInscriptions excludes finds positioned behind viewportBottomInset")
+    @MainActor
+    func inViewExcludesClosedSheetInset() throws {
+        let suite = "wurda-map-inset-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let state = InscriptionsBrowserState(config: Self.makeConfig(), defaults: defaults)
+        let finds = [
+            Self.makeSummary(id: "u-1", signum: "U 1", corpus: "viking-age"),
+            Self.makeSummary(id: "dr-1", signum: "DR 1", corpus: "viking-age"),
+        ]
+        state.configure(
+            inscriptions: finds,
+            packGeneration: 1,
+            facets: nil,
+            photoIDs: [],
+            points: Self.makePoints(),
+            chips: []
+        )
+        let ptU = try #require(state.pointsByID["u-1"])
+        let ptDR = try #require(state.pointsByID["dr-1"])
+        let topPt = ptU.y <= ptDR.y ? ptU : ptDR
+        let bottomPt = ptU.y <= ptDR.y ? ptDR : ptU
+        let topID = ptU.y <= ptDR.y ? "u-1" : "dr-1"
+        let width = 390.0
+        let height = 600.0
+        let inset = 104.0
+        let spanY = max(1.0, bottomPt.y - topPt.y)
+        let zoom = (height - 140.0) / spanY
+        let targetBottomScreenY = height - inset + 20.0
+        let cy = bottomPt.y - (targetBottomScreenY - height / 2.0) / zoom
+
+        state.camera = MapCamera(cx: (topPt.x + bottomPt.x) / 2.0, cy: cy, zoom: zoom)
+        state.viewportSize = CGSize(width: width, height: height)
+
+        state.viewportBottomInset = 0
+        #expect(Set(state.inViewInscriptions.map(\.id)) == Set(["u-1", "dr-1"]))
+
+        state.viewportBottomInset = inset
+        #expect(state.inViewInscriptions.map(\.id) == [topID])
+    }
 }
 #endif

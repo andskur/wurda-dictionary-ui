@@ -628,15 +628,20 @@ public struct MacCarvedInRunesView: View {
                     highlightedSpotKey: browser.highlightedSpotKey,
                     focusSpotKey: nil,
                     focusBottomOffset: 0,
+                    fitBottomInset: 0,
                     findsInViewCount: browser.inViewInscriptions.count,
                     onCameraChange: { cam, size in
                         browser.camera = cam
                         browser.viewportSize = size
+                        browser.viewportBottomInset = 0
                     },
                     onSelectSpot: { spot in
                         browser.selectSpot(spot)
                     }
                 )
+                .onAppear {
+                    browser.viewportBottomInset = 0
+                }
             } else if appState.mapGeometryLoadFailed {
                 Text("Map data unavailable.")
                     .font(WurdaTypography.body)

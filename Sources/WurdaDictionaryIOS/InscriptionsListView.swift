@@ -280,16 +280,21 @@ public struct InscriptionsTabView: View {
                     highlightedSpotKey: browser.highlightedSpotKey,
                     focusSpotKey: nil,
                     focusBottomOffset: 0,
+                    fitBottomInset: 0,
                     findsInViewCount: browser.inViewInscriptions.count,
                     onCameraChange: { cam, size in
                         browser.camera = cam
                         browser.viewportSize = size
+                        browser.viewportBottomInset = 0
                     },
                     onSelectSpot: { spot in
                         browser.selectSpot(spot)
                     }
                 )
                 .ignoresSafeArea(edges: .bottom)
+                .onAppear {
+                    browser.viewportBottomInset = 0
+                }
             } else if appState.mapGeometryLoadFailed {
                 Text("Map data unavailable.")
                     .font(WurdaTypography.body)
@@ -701,10 +706,12 @@ public struct InscriptionsListView: View {
                             highlightedSpotKey: browser.highlightedSpotKey,
                             focusSpotKey: browser.focusSpotKey,
                             focusBottomOffset: browser.sheetExpanded ? expandedH : 0,
+                            fitBottomInset: collapsedH,
                             findsInViewCount: browser.inViewInscriptions.count,
                             onCameraChange: { cam, size in
                                 browser.camera = cam
                                 browser.viewportSize = size
+                                browser.viewportBottomInset = collapsedH
                             },
                             onSelectSpot: { spot in
                                 if let spot {
@@ -714,6 +721,12 @@ public struct InscriptionsListView: View {
                                 }
                             }
                         )
+                        .onAppear {
+                            browser.viewportBottomInset = collapsedH
+                        }
+                        .onChange(of: collapsedH) { _, newValue in
+                            browser.viewportBottomInset = newValue
+                        }
                     } else if appState.mapGeometryLoadFailed {
                         Text("Map data unavailable.")
                             .font(WurdaTypography.body)
