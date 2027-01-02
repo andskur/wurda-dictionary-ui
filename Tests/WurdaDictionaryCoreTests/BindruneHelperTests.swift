@@ -160,4 +160,11 @@ struct BindruneHelperTests {
         #expect(plainMatch.map(\.id) == ["g-100"])
         #expect(joinedMatch.map(\.id) == ["g-100"])
     }
+
+    @Test("signals Wurda Runes font only when no custom runic font overrides it")
+    func runesInputSignal() {
+        #expect(WurdaRunesInputSignal.contentTypeRawValue == "net.wurda.runes")
+        #expect(WurdaRunesInputSignal.contentTypeRawValue(forCustomRunicFontName: nil) == "net.wurda.runes")
+        #expect(WurdaRunesInputSignal.contentTypeRawValue(forCustomRunicFontName: "BabelStoneRunicStaveless") == nil)
+    }
 }

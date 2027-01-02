@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import UIKit
 import Wurda
 import WurdaDesign
 import WurdaDesignUI
@@ -88,6 +89,12 @@ public struct RunesReadView: View {
                 TextField("Tap runes below", text: $runesInput)
                     .wurdaRunicFont(baseSize: WurdaFontMetrics.headingSize, relativeTo: .title3, fontName: activeRunicFontName)
                     .foregroundStyle(WurdaColor.textPrimary)
+                    .textContentType(
+                        WurdaRunesInputSignal
+                            .contentTypeRawValue(forCustomRunicFontName: activeRunicFontName)
+                            .map { UITextContentType(rawValue: $0) }
+                    )
+                    .id(activeRunicFontName == nil)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
                     .onSubmit {
